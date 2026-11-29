@@ -2,7 +2,7 @@
  "files": {
   ".gitignore": "8fd4996f41373fb8b917524d78a675539d55e60937cab8249bfb156e950f9bd1",
   "LICENSE": "5bd50628e976024f73ebd862baafe06e53c29aba7434bcabc5d1763d8f7024d7",
-  "README.md": "796c994f8c64f0f784333ce18a5b795a17cad2dd226394b38ce1cc9ced1f18bc",
+  "README.md": "0bab64cb739229c564351c4d89ab03b38142ee34d93943490de70949c442bb21",
   "THIRD_PARTY_NOTICES.md": "447fef0064d408bee9f4026f8091e777c5ac3d97fb97e506fa9db10b1c923c1e",
   "docs/DECISIONS.md": "5262bcfc5bd03fac4bdfd90e470b2c904e083c6f3b74b059494b5646dd9bc4c7",
   "docs/INTEGRATION.md": "7290eda319db99c7355f802d9e4a0e303f0c0fe078b7776e9033ca89afe6524d",
@@ -98,5 +98,5 @@
   "vendor/alphadefect/engine/Sts2Headless/Engine/ObservationOracle.cs": "ab652b37619bf1136f44003595bca319c92d4b6f145c0fa42b264f10f72b000d",
   "vendor/alphadefect/engine/Sts2Headless/Engine/Vocab.cs": "3a757592e61c69bd8dda317bc3d8fe55235335576350a4d6b380ef36c3c69b27"
  },
- "source_commit": "3a791573a6ab138f6589aa4e53b12b59d9e1130c"
+ "source_commit": "b35e72e78f76899ba4a4a36e32575dee00dc3946"
 }

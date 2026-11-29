@@ -6,6 +6,8 @@ Modelib 是《杀戮尖塔2》（Slay the Spire 2）的一个 mod，用来把各
 
 > 本项目与 Mega Crit 无关，不包含任何游戏文件、反编译源码或游戏文本。使用前需要自有正版游戏副本。
 
+**Steam 创意工坊**：https://steamcommunity.com/sharedfiles/filedetails/?id=3848138220 （订阅后从 Steam 启动游戏即为正式客户端模式）
+
 **接入你的模型**：读 [`docs/INTEGRATION.md`](docs/INTEGRATION.md)。最快的路线是拷 [`python/modelib_client.py`](python/modelib_client.py)（单文件、只用标准库），照 [`examples/random_agent.py`](examples/random_agent.py) 写一个智能体。
 
 ## 现状
