@@ -75,6 +75,21 @@ public static class ModelibApi
     public static void RequestAdvice(Action<string> onAnswer, int timeoutMs = 10_000) =>
         AdviceBroker.RequestOnMainThread(onAnswer, timeoutMs);
 
+    /// <summary>Model packages found among the loaded mods (mods whose manifest has a "modelib_model" field).</summary>
+    public static IReadOnlyList<ModelibModelInfo> Models => ModelPackages.List();
+
+    /// <summary>Id of the running package for a role ("play" or "advise"), or null.</summary>
+    public static string? RunningModel(string role) => ModelPackages.RunningId(role);
+
+    /// <summary>Starts a model package, replacing the running one of the same role. Returns null on success, else why not.</summary>
+    public static string? StartModel(string id) => ModelPackages.Start(id);
+
+    /// <summary>Stops a running model package.</summary>
+    public static void StopModel(string id) => ModelPackages.Stop(id);
+
+    /// <summary>Raised on the main thread when a model package's program exits (arguments: package id, exit code).</summary>
+    public static event Action<string, int>? ModelExited;
+
     /// <summary>
     /// Raised on the main thread when the decision in front of the player changes while the player has control
     /// (argument: decision kind, e.g. "Combat", or "" when there is none). Only polled while someone subscribes.
@@ -105,6 +120,8 @@ public static class ModelibApi
     }
 
     private static int _tick;
+    private static int _modelTick;
+    private static bool _modelFailLogged;
     private static string _lastPlayerDecision = "";
     private static bool _peekFailedLogged;
 
@@ -112,6 +129,11 @@ public static class ModelibApi
     {
         AdviceBroker.ExpireOnMainThread();
         RaiseIfChanged();
+        if (++_modelTick % 30 == 0)
+        {
+            try { ModelPackages.ApplyConfigOnMainThread(); }
+            catch (Exception ex) { if (!_modelFailLogged) Log.Error($"[Modelib] model package selection failed: {ex}"); _modelFailLogged = true; }  // fail-open: logged once; the bridge itself keeps running
+        }
         if (PlayerDecisionChanged != null && ++_tick % 10 == 0) PollPlayerDecision();
     }
 
@@ -139,6 +161,16 @@ public static class ModelibApi
         _last = now;
         Log.Info($"[Modelib] control: {now}");
         Notify(ControlChanged, now, nameof(ControlChanged));
+    }
+
+    internal static void RaiseModelExited(string id, int code)
+    {
+        if (ModelExited == null) return;
+        foreach (Action<string, int> h in ModelExited.GetInvocationList())
+        {
+            try { h(id, code); }
+            catch (Exception ex) { Log.Error($"[Modelib] ModelExited subscriber {h.Method.DeclaringType?.FullName} threw: {ex}"); }  // fail-open: another mod's handler must not break the bridge; logged
+        }
     }
 
     internal static void RaiseDecisionReady(string headerJson) => Notify(DecisionReady, headerJson, nameof(DecisionReady));

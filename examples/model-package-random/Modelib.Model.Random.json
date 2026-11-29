@@ -1,0 +1,28 @@
+{
+  "id": "Modelib.Model.Random",
+  "name": "Modelib model: random agent (template)",
+  "author": "Modelib",
+  "description": "Template model package for Modelib: plays the run you start with random choices.",
+  "version": "0.1.0",
+  "has_pck": false,
+  "has_dll": false,
+  "dependencies": [
+    {
+      "id": "Modelib",
+      "min_version": "0.5.0"
+    }
+  ],
+  "affects_gameplay": false,
+  "min_game_version": "0.114.0",
+  "modelib_model": {
+    "id": "random",
+    "name": "Random agent",
+    "version": "0.1.0",
+    "role": "play",
+    "command": [
+      "python",
+      "random_model.py"
+    ],
+    "description": "Template: attaches to the run you start and plays it with random choices. Real packages ship a self-contained program instead of relying on python on PATH."
+  }
+}

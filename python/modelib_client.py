@@ -18,12 +18,14 @@ A frame's ``state`` is the visible_state/1 snapshot (see ``spec/visible_state.v1
 from __future__ import annotations
 
 import json
+import os
 import socket
 import struct
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 PROTOCOL = "modelib/1"
 KIND_JSON, KIND_FRAME, KIND_ERROR = 0, 1, 2
@@ -179,6 +181,74 @@ class ModelibClient:
             raise ModelibError(f"frame header length out of range: {hlen}")
         header = json.loads(body[4:4 + hlen].decode("utf-8"))
         return Frame(header=header, adapter_bytes=body[4 + hlen:], state=header.get("state"))
+
+
+def _endpoint(host: str | None, port: int | None) -> tuple[str, int]:
+    return host or os.environ.get("MODELIB_HOST", "127.0.0.1"), int(port or os.environ.get("MODELIB_PORT", "8765"))
+
+
+def run_play_loop(choose: Callable[[Frame], int], adapter: dict[str, Any] | None = None,
+                  capabilities: tuple[str, ...] = ("visible_state",), kinds: list[str] | None = None,
+                  host: str | None = None, port: int | None = None, poll: float = 1.0,
+                  log: Callable[[str], None] = print) -> None:
+    """Runner loop for a "play" model package: whenever the player has a run going that no model controls, attach,
+    play it with choose(frame) -> candidate index until it ends, then release. Each run (seed) is attached once, so
+    a player who takes control back keeps it until the next run. Reconnects if the game restarts. Never returns."""
+    host, port = _endpoint(host, port)
+    caps = sorted(set(capabilities) | {"attach"})
+    done: set[str] = set()
+    while True:
+        try:
+            with ModelibClient(host, port, timeout=900) as c:
+                c.hello(adapter or {"id": "none"}, caps)
+                while True:
+                    st = c.status()
+                    seed = st.get("run_seed")
+                    if not st.get("has_active_run") or not seed or seed in done or st.get("has_active_session"):
+                        time.sleep(poll)
+                        continue
+                    done.add(seed)
+                    log(f"attaching to run {seed}")
+                    try:
+                        frame = c.attach(kinds=kinds, wait_timeout_ms=600000)
+                        while not frame.done:
+                            frame = c.step(descriptor=frame.candidates[choose(frame)], wait_timeout_ms=600000)
+                        log(f"run {seed} ended: {frame.kind}")
+                    except ModelibError as e:
+                        log(f"run {seed} stopped: {e}")  # e.g. the player took control back
+                    try:
+                        c.release()
+                    except ModelibError:
+                        pass  # nothing to release (the run is already over or was taken back)
+        except (OSError, ModelibError) as e:
+            log(f"connection lost ({e}); retrying")
+            time.sleep(3)
+
+
+def run_advise_loop(advise: Callable[[Frame], tuple[int | None, list[float] | None, str | None]],
+                    adapter: dict[str, Any] | None = None, capabilities: tuple[str, ...] = ("visible_state",),
+                    host: str | None = None, port: int | None = None, log: Callable[[str], None] = print) -> None:
+    """Runner loop for an "advise" model package: answer each advice request with advise(frame) ->
+    (candidate index or None, per-candidate scores or None, note or None). Reconnects if the game restarts."""
+    host, port = _endpoint(host, port)
+    caps = sorted(set(capabilities) | {"advise"})
+    while True:
+        try:
+            with ModelibClient(host, port, timeout=900) as c:
+                c.hello(adapter or {"id": "none"}, caps)
+                while True:
+                    frame = c.advice_wait(wait_timeout_ms=60000)
+                    if frame is None:
+                        continue
+                    idx, scores, note = advise(frame)
+                    try:
+                        c.advice(frame.header["request_id"], choice=None if idx is None else frame.candidates[idx],
+                                 scores=scores, note=note)
+                    except ModelibError as e:
+                        log(f"answer refused: {e}")  # e.g. the request timed out meanwhile
+        except (OSError, ModelibError) as e:
+            log(f"connection lost ({e}); retrying")
+            time.sleep(3)
 
 
 def _read_exact(sock: socket.socket, n: int) -> bytes:

@@ -31,8 +31,16 @@ internal static class ModelibConfig
 {
     private static readonly Lazy<Dictionary<string, JsonElement>> Values = new(Load);
 
-    public static string Path => System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Modelib", "config.json");
+    /// <summary>
+    /// &lt;ApplicationData&gt;/Modelib. APPDATA is read first: the isolated launcher redirects it, and
+    /// GetFolderPath(ApplicationData) on Windows ignores the variable and would point at the real profile.
+    /// </summary>
+    public static string DataDir => System.IO.Path.Combine(
+        Environment.GetEnvironmentVariable("APPDATA") is { Length: > 0 } appData
+            ? appData : Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "Modelib");
+
+    public static string Path => System.IO.Path.Combine(DataDir, "config.json");
 
     public static string? Get(string envName, string key)
     {
@@ -40,6 +48,9 @@ internal static class ModelibConfig
         if (!string.IsNullOrWhiteSpace(env)) return env;
         return Values.Value.TryGetValue(key, out var v) ? v.ValueKind == JsonValueKind.String ? v.GetString() : v.GetRawText() : null;
     }
+
+    /// <summary>A config value as JSON (no environment override), or null when absent.</summary>
+    public static JsonElement? GetRaw(string key) => Values.Value.TryGetValue(key, out var v) ? v : null;
 
     private static Dictionary<string, JsonElement> Load()
     {

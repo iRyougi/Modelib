@@ -8,11 +8,11 @@ Modelib 是《杀戮尖塔2》（Slay the Spire 2）的一个 mod，用来把各
 
 **Steam 创意工坊**：https://steamcommunity.com/sharedfiles/filedetails/?id=3848138220 （订阅后从 Steam 启动游戏即为正式客户端模式）
 
-**接入你的模型**：读 [`docs/INTEGRATION.md`](docs/INTEGRATION.md)。最快的路线是拷 [`python/modelib_client.py`](python/modelib_client.py)（单文件、只用标准库），照 [`examples/random_agent.py`](examples/random_agent.py) 写一个智能体。
+**接入你的模型**：读 [`docs/INTEGRATION.md`](docs/INTEGRATION.md)。想让玩家拷进 `mods/` 就能用，把模型做成**模型包**（§9）。最快的路线是拷 [`python/modelib_client.py`](python/modelib_client.py)（单文件、只用标准库），照 [`examples/random_agent.py`](examples/random_agent.py) 写一个智能体。
 
 ## 现状
 
-- 游戏版本：v0.114.0（public-beta）。桥版本 0.4.0，协议 `modelib/1`，候选描述符 v1，可见局面 `visible_state/1`，C# 接口 `ModelibApi` 0.1.0（预览）。
+- 游戏版本：v0.114.0（public-beta）。桥版本 0.5.0，协议 `modelib/1`，候选描述符 v1，可见局面 `visible_state/1`，C# 接口 `ModelibApi` 0.1.0（预览）。
 - 平台：Windows 10/11 x64、macOS（Apple Silicon 与 Intel）。
 - 角色：六个角色都能开局（`DEFECT`、`REGENT`、`SILENT`、`FOOL`、`IRONCLAD`、`NECROBINDER`），只支持单人标准模式整局。
 - 验证：AlphaDefect 格式 19–29 在真实客户端里与 AlphaDefect 的 headless 参照引擎逐帧对拍过，帧逐字节一致（19、20、23、27、28 用公开权重跑整局，其余格式用随机动作跑）。
@@ -114,7 +114,7 @@ macOS：`git clone https://github.com/hmty-CHEN/AlphaDefect-Public.git && git -C
 | `vendor/alphadefect/` | AlphaDefect-Public `f77831b` 的观测编码源码，逐字节原样（见其 `UPSTREAM.md`，`tools/verify_vendor.py` 可核对） |
 | `spec/` | `visible_state/1` 的 JSON Schema 与真机样例 |
 | `python/` | `modelib_client.py`（完整客户端）、`modelib_status.py`（状态查询，启动脚本也用它） |
-| `examples/` | 随机智能体、建议者（`advise`）、观测适配器插件示例 |
+| `examples/` | 随机智能体、建议者（`advise`）、模型包模板（`model-package-random`）、观测适配器插件示例 |
 | `scripts/` | Windows / macOS 隔离启动脚本（`install`、`init-start-profile`、`start`、`stop`、`status`） |
 | `tests/Modelib.Tests/` | 纯函数单测（`dotnet test tests/Modelib.Tests`，不需要游戏文件） |
 | `docs/` | 接入指南、决策种类与编码期状态保护说明 |

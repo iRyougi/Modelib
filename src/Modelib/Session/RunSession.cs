@@ -813,11 +813,13 @@ public sealed class RunSession : IDisposable
             }, a: relics[i]);
         }
 
-        d.Add(ActionKind.SkipRelic, "跳过", async () =>
+        // Skip as the game's own button does (NTreasureRoom.OnProceedButtonReleased): SkipRelicLocally, then leave the room.
+        // RelicPickingFinished never completes on this path, so it is not awaited; the probe's treasure branch then calls
+        // ProceedFromTerminalRewardsScreen once (_relicDecided).
+        d.Add(ActionKind.SkipRelic, "跳过", () =>
         {
             _relicDecided = true;
             sync.SkipRelicLocally();
-            await collection.RelicPickingFinished();
         });
 
         AddPotionActions(d);
