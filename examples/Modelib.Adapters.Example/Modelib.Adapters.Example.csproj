@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Minimal third-party observation adapter for Modelib. Build it, copy the DLL into
+    <isolated client>/mods/Modelib/adapters/, and say hello with {"adapter": {"id": "example.kind-count"}}.
+    Modelib and the game assemblies are referenced, never copied (the game loads them once).
+  -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <_UserHome Condition="'$(HOME)' != ''">$(HOME)</_UserHome>
+    <_UserHome Condition="'$(_UserHome)' == ''">$(USERPROFILE)</_UserHome>
+    <Sts2GameAssemblies Condition="'$(Sts2GameAssemblies)' == ''">$(STS2_GAME_ASSEMBLIES)</Sts2GameAssemblies>
+    <Sts2GameAssemblies Condition="'$(Sts2GameAssemblies)' == ''">$(_UserHome)/.local/share/sls2/game/v0.114.0</Sts2GameAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Modelib/Modelib.csproj">
+      <Private>false</Private>
+    </ProjectReference>
+    <Reference Include="sts2">
+      <HintPath>$(Sts2GameAssemblies)/sts2.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

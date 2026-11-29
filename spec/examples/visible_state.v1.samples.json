@@ -1,0 +1,2748 @@
+[
+ {
+  "combat": null,
+  "decision": {
+   "kind": "CardReward",
+   "selected": 0
+  },
+  "map": {
+   "current": [
+    2,
+    1
+   ],
+   "nodes": [
+    {
+     "col": 3,
+     "next": [
+      [
+       2,
+       1
+      ],
+      [
+       4,
+       1
+      ],
+      [
+       6,
+       1
+      ]
+     ],
+     "quests": [],
+     "row": 0,
+     "type": "Ancient"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       1,
+       2
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       4,
+       2
+      ],
+      [
+       5,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    }
+   ],
+   "travelable": [
+    [
+     2,
+     2
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     3,
+     2
+    ]
+   ],
+   "visited": [
+    [
+     3,
+     0
+    ],
+    [
+     2,
+     1
+    ]
+   ]
+  },
+  "run": {
+   "act": 0,
+   "act_id": "OVERGROWTH",
+   "ascension": 10,
+   "boss_ids": [
+    "VANTOM_BOSS"
+   ],
+   "character": "SILENT",
+   "deck": [
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    }
+   ],
+   "floor": 2,
+   "gold": 107,
+   "hp": 50,
+   "max_hp": 70,
+   "potions": [
+    {
+     "id": "COLORLESS_POTION",
+     "slot": 0
+    },
+    {
+     "id": null,
+     "slot": 1
+    }
+   ],
+   "relics": [
+    {
+     "counter": null,
+     "id": "RING_OF_THE_SNAKE",
+     "used_up": false
+    },
+    {
+     "counter": 1,
+     "id": "FISHING_ROD",
+     "used_up": false
+    }
+   ],
+   "room": "Monster"
+  },
+  "schema": "visible_state/1",
+  "screen": {
+   "card_select": null,
+   "crystal_sphere": null,
+   "shown": [],
+   "unaffordable": []
+  }
+ },
+ {
+  "combat": {
+   "creatures": [
+    {
+     "alive": true,
+     "block": 8,
+     "hp": 56,
+     "id": "PLAYER",
+     "intents": null,
+     "is_player": true,
+     "max_hp": 70,
+     "pos": 0,
+     "powers": [],
+     "side": "ally"
+    },
+    {
+     "alive": true,
+     "block": 0,
+     "hp": 42,
+     "id": "NIBBIT",
+     "intents": [
+      {
+       "damage": 7,
+       "hits": 1,
+       "type": "Attack"
+      },
+      {
+       "type": "Defend"
+      }
+     ],
+     "is_player": false,
+     "max_hp": 48,
+     "pos": 1,
+     "powers": [],
+     "side": "enemy"
+    }
+   ],
+   "discard": [
+    {
+     "enchant": null,
+     "id": "DEFEND_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "DEFEND_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "DEFEND_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "DEFEND_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    }
+   ],
+   "draw": {
+    "cards": [
+     {
+      "enchant": null,
+      "id": "NEUTRALIZE",
+      "upgrade": 0
+     }
+    ],
+    "count": 1
+   },
+   "energy": 1,
+   "exhaust": [
+    {
+     "enchant": null,
+     "id": "ASCENDERS_BANE",
+     "upgrade": 0
+    }
+   ],
+   "hand": [
+    {
+     "block": null,
+     "cost": 1,
+     "cost_x": false,
+     "damage": 6,
+     "enchant": null,
+     "hits": null,
+     "id": "STRIKE_SILENT",
+     "playable": true,
+     "star_cost": null,
+     "target": "AnyEnemy",
+     "upgrade": 0
+    },
+    {
+     "block": null,
+     "cost": 1,
+     "cost_x": false,
+     "damage": 6,
+     "enchant": null,
+     "hits": null,
+     "id": "STRIKE_SILENT",
+     "playable": true,
+     "star_cost": null,
+     "target": "AnyEnemy",
+     "upgrade": 0
+    },
+    {
+     "block": 5,
+     "cost": 1,
+     "cost_x": false,
+     "damage": null,
+     "enchant": null,
+     "hits": null,
+     "id": "DEFEND_SILENT",
+     "playable": true,
+     "star_cost": null,
+     "target": "Self",
+     "upgrade": 0
+    }
+   ],
+   "max_energy": 3,
+   "orb_slots": 0,
+   "orbs": [],
+   "play": [
+    {
+     "enchant": null,
+     "id": "SURVIVOR",
+     "upgrade": 0
+    }
+   ],
+   "stars": 0,
+   "turn": 2
+  },
+  "decision": {
+   "kind": "CardSelect",
+   "selected": 0
+  },
+  "map": {
+   "current": [
+    2,
+    1
+   ],
+   "nodes": [
+    {
+     "col": 3,
+     "next": [
+      [
+       2,
+       1
+      ],
+      [
+       4,
+       1
+      ],
+      [
+       6,
+       1
+      ]
+     ],
+     "quests": [],
+     "row": 0,
+     "type": "Ancient"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       1,
+       2
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       4,
+       2
+      ],
+      [
+       5,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    }
+   ],
+   "travelable": [
+    [
+     2,
+     2
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     3,
+     2
+    ]
+   ],
+   "visited": [
+    [
+     3,
+     0
+    ],
+    [
+     2,
+     1
+    ]
+   ]
+  },
+  "run": {
+   "act": 0,
+   "act_id": "OVERGROWTH",
+   "ascension": 10,
+   "boss_ids": [
+    "VANTOM_BOSS"
+   ],
+   "character": "SILENT",
+   "deck": [
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    }
+   ],
+   "floor": 2,
+   "gold": 99,
+   "hp": 56,
+   "max_hp": 70,
+   "potions": [
+    {
+     "id": null,
+     "slot": 0
+    },
+    {
+     "id": null,
+     "slot": 1
+    }
+   ],
+   "relics": [
+    {
+     "counter": null,
+     "id": "RING_OF_THE_SNAKE",
+     "used_up": false
+    },
+    {
+     "counter": 0,
+     "id": "FISHING_ROD",
+     "used_up": false
+    }
+   ],
+   "room": "Monster"
+  },
+  "schema": "visible_state/1",
+  "screen": {
+   "card_select": {
+    "cancelable": false,
+    "max": 1,
+    "min": 1,
+    "options": [
+     {
+      "enchant": null,
+      "id": "STRIKE_SILENT",
+      "upgrade": 0
+     },
+     {
+      "enchant": null,
+      "id": "STRIKE_SILENT",
+      "upgrade": 0
+     },
+     {
+      "enchant": null,
+      "id": "DEFEND_SILENT",
+      "upgrade": 0
+     }
+    ],
+    "selected": []
+   },
+   "crystal_sphere": null,
+   "shown": [],
+   "unaffordable": []
+  }
+ },
+ {
+  "combat": {
+   "creatures": [
+    {
+     "alive": true,
+     "block": 0,
+     "hp": 56,
+     "id": "PLAYER",
+     "intents": null,
+     "is_player": true,
+     "max_hp": 70,
+     "pos": 0,
+     "powers": [],
+     "side": "ally"
+    },
+    {
+     "alive": true,
+     "block": 0,
+     "hp": 48,
+     "id": "NIBBIT",
+     "intents": [
+      {
+       "damage": 13,
+       "hits": 1,
+       "type": "Attack"
+      }
+     ],
+     "is_player": false,
+     "max_hp": 48,
+     "pos": 1,
+     "powers": [],
+     "side": "enemy"
+    }
+   ],
+   "discard": [],
+   "draw": {
+    "cards": [
+     {
+      "enchant": null,
+      "id": "DEFEND_SILENT",
+      "upgrade": 0
+     },
+     {
+      "enchant": null,
+      "id": "NEUTRALIZE",
+      "upgrade": 0
+     },
+     {
+      "enchant": null,
+      "id": "STRIKE_SILENT",
+      "upgrade": 0
+     }
+    ],
+    "count": 6
+   },
+   "energy": 3,
+   "exhaust": [],
+   "hand": [
+    {
+     "block": null,
+     "cost": 1,
+     "cost_x": false,
+     "damage": 6,
+     "enchant": null,
+     "hits": null,
+     "id": "STRIKE_SILENT",
+     "playable": true,
+     "star_cost": null,
+     "target": "AnyEnemy",
+     "upgrade": 0
+    },
+    {
+     "block": 5,
+     "cost": 1,
+     "cost_x": false,
+     "damage": null,
+     "enchant": null,
+     "hits": null,
+     "id": "DEFEND_SILENT",
+     "playable": true,
+     "star_cost": null,
+     "target": "Self",
+     "upgrade": 0
+    },
+    {
+     "block": 5,
+     "cost": 1,
+     "cost_x": false,
+     "damage": null,
+     "enchant": null,
+     "hits": null,
+     "id": "DEFEND_SILENT",
+     "playable": true,
+     "star_cost": null,
+     "target": "Self",
+     "upgrade": 0
+    },
+    {
+     "block": 5,
+     "cost": 1,
+     "cost_x": false,
+     "damage": null,
+     "enchant": null,
+     "hits": null,
+     "id": "DEFEND_SILENT",
+     "playable": true,
+     "star_cost": null,
+     "target": "Self",
+     "upgrade": 0
+    },
+    {
+     "block": 5,
+     "cost": 1,
+     "cost_x": false,
+     "damage": null,
+     "enchant": null,
+     "hits": null,
+     "id": "DEFEND_SILENT",
+     "playable": true,
+     "star_cost": null,
+     "target": "Self",
+     "upgrade": 0
+    },
+    {
+     "block": null,
+     "cost": 1,
+     "cost_x": false,
+     "damage": 6,
+     "enchant": null,
+     "hits": null,
+     "id": "STRIKE_SILENT",
+     "playable": true,
+     "star_cost": null,
+     "target": "AnyEnemy",
+     "upgrade": 0
+    },
+    {
+     "block": null,
+     "cost": -1,
+     "cost_x": false,
+     "damage": null,
+     "enchant": null,
+     "hits": null,
+     "id": "ASCENDERS_BANE",
+     "playable": false,
+     "star_cost": null,
+     "target": "None",
+     "upgrade": 0
+    }
+   ],
+   "max_energy": 3,
+   "orb_slots": 0,
+   "orbs": [],
+   "play": [],
+   "stars": 0,
+   "turn": 1
+  },
+  "decision": {
+   "kind": "Combat",
+   "selected": 0
+  },
+  "map": {
+   "current": [
+    2,
+    1
+   ],
+   "nodes": [
+    {
+     "col": 3,
+     "next": [
+      [
+       2,
+       1
+      ],
+      [
+       4,
+       1
+      ],
+      [
+       6,
+       1
+      ]
+     ],
+     "quests": [],
+     "row": 0,
+     "type": "Ancient"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       1,
+       2
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       4,
+       2
+      ],
+      [
+       5,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    }
+   ],
+   "travelable": [
+    [
+     2,
+     2
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     3,
+     2
+    ]
+   ],
+   "visited": [
+    [
+     3,
+     0
+    ],
+    [
+     2,
+     1
+    ]
+   ]
+  },
+  "run": {
+   "act": 0,
+   "act_id": "OVERGROWTH",
+   "ascension": 10,
+   "boss_ids": [
+    "VANTOM_BOSS"
+   ],
+   "character": "SILENT",
+   "deck": [
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    }
+   ],
+   "floor": 2,
+   "gold": 99,
+   "hp": 56,
+   "max_hp": 70,
+   "potions": [
+    {
+     "id": null,
+     "slot": 0
+    },
+    {
+     "id": null,
+     "slot": 1
+    }
+   ],
+   "relics": [
+    {
+     "counter": null,
+     "id": "RING_OF_THE_SNAKE",
+     "used_up": false
+    },
+    {
+     "counter": 0,
+     "id": "FISHING_ROD",
+     "used_up": false
+    }
+   ],
+   "room": "Monster"
+  },
+  "schema": "visible_state/1",
+  "screen": {
+   "card_select": null,
+   "crystal_sphere": null,
+   "shown": [],
+   "unaffordable": []
+  }
+ },
+ {
+  "combat": null,
+  "decision": {
+   "kind": "Event",
+   "selected": 0
+  },
+  "map": {
+   "current": [
+    3,
+    0
+   ],
+   "nodes": [
+    {
+     "col": 3,
+     "next": [
+      [
+       2,
+       1
+      ],
+      [
+       4,
+       1
+      ],
+      [
+       6,
+       1
+      ]
+     ],
+     "quests": [],
+     "row": 0,
+     "type": "Ancient"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       1,
+       2
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       4,
+       2
+      ],
+      [
+       5,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    }
+   ],
+   "travelable": [
+    [
+     2,
+     1
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     6,
+     1
+    ]
+   ],
+   "visited": [
+    [
+     3,
+     0
+    ]
+   ]
+  },
+  "run": {
+   "act": 0,
+   "act_id": "OVERGROWTH",
+   "ascension": 10,
+   "boss_ids": [
+    "VANTOM_BOSS"
+   ],
+   "character": "SILENT",
+   "deck": [
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    }
+   ],
+   "floor": 1,
+   "gold": 99,
+   "hp": 56,
+   "max_hp": 70,
+   "potions": [
+    {
+     "id": null,
+     "slot": 0
+    },
+    {
+     "id": null,
+     "slot": 1
+    }
+   ],
+   "relics": [
+    {
+     "counter": null,
+     "id": "RING_OF_THE_SNAKE",
+     "used_up": false
+    }
+   ],
+   "room": "Event"
+  },
+  "schema": "visible_state/1",
+  "screen": {
+   "card_select": null,
+   "crystal_sphere": null,
+   "shown": [],
+   "unaffordable": []
+  }
+ },
+ {
+  "combat": null,
+  "decision": {
+   "kind": "GameOver",
+   "selected": 0
+  },
+  "map": {
+   "current": [
+    3,
+    15
+   ],
+   "nodes": [
+    {
+     "col": 3,
+     "next": [
+      [
+       1,
+       1
+      ],
+      [
+       3,
+       1
+      ],
+      [
+       4,
+       1
+      ]
+     ],
+     "quests": [],
+     "row": 0,
+     "type": "Ancient"
+    },
+    {
+     "col": 1,
+     "next": [
+      [
+       0,
+       2
+      ],
+      [
+       2,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    },
+    {
+     "col": 3,
+     "next": [
+      [
+       3,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    }
+   ],
+   "travelable": [],
+   "visited": [
+    [
+     3,
+     0
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     1,
+     4
+    ],
+    [
+     1,
+     5
+    ],
+    [
+     1,
+     6
+    ],
+    [
+     0,
+     7
+    ],
+    [
+     0,
+     8
+    ],
+    [
+     0,
+     9
+    ],
+    [
+     0,
+     10
+    ],
+    [
+     0,
+     11
+    ],
+    [
+     0,
+     12
+    ],
+    [
+     1,
+     13
+    ],
+    [
+     3,
+     14
+    ],
+    [
+     3,
+     15
+    ]
+   ]
+  },
+  "run": {
+   "act": 2,
+   "act_id": "GLORY",
+   "ascension": 10,
+   "boss_ids": [
+    "QUEEN_BOSS",
+    "AEONGLASS_BOSS"
+   ],
+   "character": "SILENT",
+   "deck": [
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 1
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 1
+    },
+    {
+     "enchant": null,
+     "id": "DEFEND_SILENT",
+     "upgrade": 1
+    }
+   ],
+   "floor": 49,
+   "gold": 42,
+   "hp": 0,
+   "max_hp": 97,
+   "potions": [
+    {
+     "id": null,
+     "slot": 0
+    },
+    {
+     "id": "FAIRY_IN_A_BOTTLE",
+     "slot": 1
+    }
+   ],
+   "relics": [
+    {
+     "counter": null,
+     "id": "RING_OF_THE_SNAKE",
+     "used_up": false
+    },
+    {
+     "counter": 2,
+     "id": "FISHING_ROD",
+     "used_up": false
+    },
+    {
+     "counter": null,
+     "id": "INTIMIDATING_HELMET",
+     "used_up": false
+    },
+    {
+     "counter": null,
+     "id": "CANDELABRA",
+     "used_up": false
+    },
+    {
+     "counter": 5,
+     "id": "TUNING_FORK",
+     "used_up": false
+    },
+    {
+     "counter": null,
+     "id": "BOWLER_HAT",
+     "used_up": false
+    },
+    {
+     "counter": null,
+     "id": "PAELS_BLOOD",
+     "used_up": false
+    },
+    {
+     "counter": null,
+     "id": "TEA_OF_DISCOURTESY",
+     "used_up": true
+    },
+    {
+     "counter": null,
+     "id": "WHETSTONE",
+     "used_up": false
+    },
+    {
+     "counter": null,
+     "id": "RIPPLE_BASIN",
+     "used_up": false
+    },
+    {
+     "counter": null,
+     "id": "ANCHOR",
+     "used_up": false
+    },
+    {
+     "counter": null,
+     "id": "STRAWBERRY",
+     "used_up": false
+    },
+    {
+     "counter": null,
+     "id": "GHOST_SEED",
+     "used_up": false
+    },
+    {
+     "counter": null,
+     "id": "WAR_HAMMER",
+     "used_up": false
+    },
+    {
+     "counter": null,
+     "id": "VAJRA",
+     "used_up": false
+    },
+    {
+     "counter": null,
+     "id": "BIG_MUSHROOM",
+     "used_up": false
+    },
+    {
+     "counter": null,
+     "id": "FESTIVE_POPPER",
+     "used_up": false
+    },
+    {
+     "counter": null,
+     "id": "WAR_PAINT",
+     "used_up": false
+    }
+   ],
+   "room": "Event"
+  },
+  "schema": "visible_state/1",
+  "screen": {
+   "card_select": null,
+   "crystal_sphere": null,
+   "shown": [],
+   "unaffordable": []
+  }
+ },
+ {
+  "combat": null,
+  "decision": {
+   "kind": "Map",
+   "selected": 0
+  },
+  "map": {
+   "current": [
+    3,
+    0
+   ],
+   "nodes": [
+    {
+     "col": 3,
+     "next": [
+      [
+       2,
+       1
+      ],
+      [
+       4,
+       1
+      ],
+      [
+       6,
+       1
+      ]
+     ],
+     "quests": [],
+     "row": 0,
+     "type": "Ancient"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       1,
+       2
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       4,
+       2
+      ],
+      [
+       5,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    },
+    {
+     "col": 6,
+     "next": [
+      [
+       6,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    },
+    {
+     "col": 1,
+     "next": [
+      [
+       2,
+       3
+      ]
+     ],
+     "quests": [],
+     "row": 2,
+     "type": "Monster"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       2,
+       3
+      ]
+     ],
+     "quests": [],
+     "row": 2,
+     "type": "Unknown"
+    },
+    {
+     "col": 3,
+     "next": [
+      [
+       3,
+       3
+      ]
+     ],
+     "quests": [],
+     "row": 2,
+     "type": "Monster"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       4,
+       3
+      ]
+     ],
+     "quests": [],
+     "row": 2,
+     "type": "Monster"
+    },
+    {
+     "col": 5,
+     "next": [
+      [
+       5,
+       3
+      ]
+     ],
+     "quests": [],
+     "row": 2,
+     "type": "Unknown"
+    },
+    {
+     "col": 6,
+     "next": [
+      [
+       6,
+       3
+      ]
+     ],
+     "quests": [],
+     "row": 2,
+     "type": "Monster"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       1,
+       4
+      ],
+      [
+       2,
+       4
+      ],
+      [
+       3,
+       4
+      ]
+     ],
+     "quests": [],
+     "row": 3,
+     "type": "Shop"
+    },
+    {
+     "col": 3,
+     "next": [
+      [
+       3,
+       4
+      ]
+     ],
+     "quests": [],
+     "row": 3,
+     "type": "Monster"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       4,
+       4
+      ]
+     ],
+     "quests": [],
+     "row": 3,
+     "type": "Monster"
+    },
+    {
+     "col": 5,
+     "next": [
+      [
+       5,
+       4
+      ]
+     ],
+     "quests": [],
+     "row": 3,
+     "type": "Unknown"
+    },
+    {
+     "col": 6,
+     "next": [
+      [
+       6,
+       4
+      ]
+     ],
+     "quests": [],
+     "row": 3,
+     "type": "Monster"
+    },
+    {
+     "col": 1,
+     "next": [
+      [
+       1,
+       5
+      ]
+     ],
+     "quests": [],
+     "row": 4,
+     "type": "Monster"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       3,
+       5
+      ]
+     ],
+     "quests": [],
+     "row": 4,
+     "type": "Monster"
+    },
+    {
+     "col": 3,
+     "next": [
+      [
+       3,
+       5
+      ],
+      [
+       4,
+       5
+      ]
+     ],
+     "quests": [],
+     "row": 4,
+     "type": "Unknown"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       4,
+       5
+      ]
+     ],
+     "quests": [],
+     "row": 4,
+     "type": "Monster"
+    },
+    {
+     "col": 5,
+     "next": [
+      [
+       6,
+       5
+      ]
+     ],
+     "quests": [],
+     "row": 4,
+     "type": "Monster"
+    },
+    {
+     "col": 6,
+     "next": [
+      [
+       6,
+       5
+      ]
+     ],
+     "quests": [],
+     "row": 4,
+     "type": "Shop"
+    },
+    {
+     "col": 1,
+     "next": [
+      [
+       1,
+       6
+      ]
+     ],
+     "quests": [],
+     "row": 5,
+     "type": "RestSite"
+    },
+    {
+     "col": 3,
+     "next": [
+      [
+       3,
+       6
+      ],
+      [
+       4,
+       6
+      ]
+     ],
+     "quests": [],
+     "row": 5,
+     "type": "Monster"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       4,
+       6
+      ],
+      [
+       5,
+       6
+      ]
+     ],
+     "quests": [],
+     "row": 5,
+     "type": "Unknown"
+    },
+    {
+     "col": 6,
+     "next": [
+      [
+       6,
+       6
+      ]
+     ],
+     "quests": [],
+     "row": 5,
+     "type": "Unknown"
+    },
+    {
+     "col": 1,
+     "next": [
+      [
+       2,
+       7
+      ]
+     ],
+     "quests": [],
+     "row": 6,
+     "type": "Monster"
+    },
+    {
+     "col": 3,
+     "next": [
+      [
+       2,
+       7
+      ]
+     ],
+     "quests": [],
+     "row": 6,
+     "type": "Monster"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       3,
+       7
+      ],
+      [
+       4,
+       7
+      ]
+     ],
+     "quests": [],
+     "row": 6,
+     "type": "RestSite"
+    },
+    {
+     "col": 5,
+     "next": [
+      [
+       5,
+       7
+      ]
+     ],
+     "quests": [],
+     "row": 6,
+     "type": "Unknown"
+    },
+    {
+     "col": 6,
+     "next": [
+      [
+       5,
+       7
+      ]
+     ],
+     "quests": [],
+     "row": 6,
+     "type": "Monster"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       2,
+       8
+      ]
+     ],
+     "quests": [],
+     "row": 7,
+     "type": "Monster"
+    },
+    {
+     "col": 3,
+     "next": [
+      [
+       2,
+       8
+      ]
+     ],
+     "quests": [],
+     "row": 7,
+     "type": "Monster"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       4,
+       8
+      ]
+     ],
+     "quests": [],
+     "row": 7,
+     "type": "Elite"
+    },
+    {
+     "col": 5,
+     "next": [
+      [
+       4,
+       8
+      ]
+     ],
+     "quests": [],
+     "row": 7,
+     "type": "Elite"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       2,
+       9
+      ]
+     ],
+     "quests": [],
+     "row": 8,
+     "type": "Monster"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       4,
+       9
+      ],
+      [
+       5,
+       9
+      ]
+     ],
+     "quests": [],
+     "row": 8,
+     "type": "Monster"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       1,
+       10
+      ],
+      [
+       2,
+       10
+      ]
+     ],
+     "quests": [],
+     "row": 9,
+     "type": "Treasure"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       4,
+       10
+      ]
+     ],
+     "quests": [],
+     "row": 9,
+     "type": "Treasure"
+    },
+    {
+     "col": 5,
+     "next": [
+      [
+       5,
+       10
+      ],
+      [
+       6,
+       10
+      ]
+     ],
+     "quests": [],
+     "row": 9,
+     "type": "Treasure"
+    },
+    {
+     "col": 1,
+     "next": [
+      [
+       0,
+       11
+      ],
+      [
+       2,
+       11
+      ]
+     ],
+     "quests": [],
+     "row": 10,
+     "type": "Unknown"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       2,
+       11
+      ]
+     ],
+     "quests": [],
+     "row": 10,
+     "type": "Monster"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       3,
+       11
+      ]
+     ],
+     "quests": [],
+     "row": 10,
+     "type": "Unknown"
+    },
+    {
+     "col": 5,
+     "next": [
+      [
+       5,
+       11
+      ]
+     ],
+     "quests": [],
+     "row": 10,
+     "type": "RestSite"
+    },
+    {
+     "col": 6,
+     "next": [
+      [
+       6,
+       11
+      ]
+     ],
+     "quests": [],
+     "row": 10,
+     "type": "Elite"
+    },
+    {
+     "col": 0,
+     "next": [
+      [
+       0,
+       12
+      ]
+     ],
+     "quests": [],
+     "row": 11,
+     "type": "Elite"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       2,
+       12
+      ]
+     ],
+     "quests": [],
+     "row": 11,
+     "type": "RestSite"
+    },
+    {
+     "col": 3,
+     "next": [
+      [
+       4,
+       12
+      ]
+     ],
+     "quests": [],
+     "row": 11,
+     "type": "RestSite"
+    },
+    {
+     "col": 5,
+     "next": [
+      [
+       5,
+       12
+      ]
+     ],
+     "quests": [],
+     "row": 11,
+     "type": "Monster"
+    },
+    {
+     "col": 6,
+     "next": [
+      [
+       5,
+       12
+      ]
+     ],
+     "quests": [],
+     "row": 11,
+     "type": "Monster"
+    },
+    {
+     "col": 0,
+     "next": [
+      [
+       0,
+       13
+      ]
+     ],
+     "quests": [],
+     "row": 12,
+     "type": "RestSite"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       1,
+       13
+      ],
+      [
+       2,
+       13
+      ]
+     ],
+     "quests": [],
+     "row": 12,
+     "type": "Elite"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       4,
+       13
+      ]
+     ],
+     "quests": [],
+     "row": 12,
+     "type": "Monster"
+    },
+    {
+     "col": 5,
+     "next": [
+      [
+       4,
+       13
+      ],
+      [
+       5,
+       13
+      ],
+      [
+       6,
+       13
+      ]
+     ],
+     "quests": [],
+     "row": 12,
+     "type": "Elite"
+    },
+    {
+     "col": 0,
+     "next": [
+      [
+       0,
+       14
+      ]
+     ],
+     "quests": [],
+     "row": 13,
+     "type": "Elite"
+    },
+    {
+     "col": 1,
+     "next": [
+      [
+       1,
+       14
+      ]
+     ],
+     "quests": [],
+     "row": 13,
+     "type": "Unknown"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       2,
+       14
+      ]
+     ],
+     "quests": [],
+     "row": 13,
+     "type": "Monster"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       3,
+       14
+      ],
+      [
+       4,
+       14
+      ]
+     ],
+     "quests": [],
+     "row": 13,
+     "type": "Shop"
+    },
+    {
+     "col": 5,
+     "next": [
+      [
+       5,
+       14
+      ]
+     ],
+     "quests": [],
+     "row": 13,
+     "type": "Unknown"
+    },
+    {
+     "col": 6,
+     "next": [
+      [
+       5,
+       14
+      ]
+     ],
+     "quests": [],
+     "row": 13,
+     "type": "Monster"
+    },
+    {
+     "col": 0,
+     "next": [
+      [
+       0,
+       15
+      ]
+     ],
+     "quests": [],
+     "row": 14,
+     "type": "Monster"
+    },
+    {
+     "col": 1,
+     "next": [
+      [
+       1,
+       15
+      ]
+     ],
+     "quests": [],
+     "row": 14,
+     "type": "Monster"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       2,
+       15
+      ]
+     ],
+     "quests": [],
+     "row": 14,
+     "type": "Monster"
+    },
+    {
+     "col": 3,
+     "next": [
+      [
+       2,
+       15
+      ]
+     ],
+     "quests": [],
+     "row": 14,
+     "type": "Elite"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       3,
+       15
+      ]
+     ],
+     "quests": [],
+     "row": 14,
+     "type": "Unknown"
+    },
+    {
+     "col": 5,
+     "next": [
+      [
+       4,
+       15
+      ]
+     ],
+     "quests": [],
+     "row": 14,
+     "type": "Unknown"
+    },
+    {
+     "col": 0,
+     "next": [
+      [
+       3,
+       16
+      ]
+     ],
+     "quests": [],
+     "row": 15,
+     "type": "RestSite"
+    },
+    {
+     "col": 1,
+     "next": [
+      [
+       3,
+       16
+      ]
+     ],
+     "quests": [],
+     "row": 15,
+     "type": "RestSite"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       3,
+       16
+      ]
+     ],
+     "quests": [],
+     "row": 15,
+     "type": "RestSite"
+    },
+    {
+     "col": 3,
+     "next": [
+      [
+       3,
+       16
+      ]
+     ],
+     "quests": [],
+     "row": 15,
+     "type": "RestSite"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       3,
+       16
+      ]
+     ],
+     "quests": [],
+     "row": 15,
+     "type": "RestSite"
+    },
+    {
+     "col": 3,
+     "next": [],
+     "quests": [],
+     "row": 16,
+     "type": "Boss"
+    }
+   ],
+   "travelable": [
+    [
+     2,
+     1
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     6,
+     1
+    ]
+   ],
+   "visited": [
+    [
+     3,
+     0
+    ]
+   ]
+  },
+  "run": {
+   "act": 0,
+   "act_id": "OVERGROWTH",
+   "ascension": 10,
+   "boss_ids": [
+    "VANTOM_BOSS"
+   ],
+   "character": "SILENT",
+   "deck": [
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    }
+   ],
+   "floor": 1,
+   "gold": 99,
+   "hp": 56,
+   "max_hp": 70,
+   "potions": [
+    {
+     "id": null,
+     "slot": 0
+    },
+    {
+     "id": null,
+     "slot": 1
+    }
+   ],
+   "relics": [
+    {
+     "counter": null,
+     "id": "RING_OF_THE_SNAKE",
+     "used_up": false
+    },
+    {
+     "counter": 0,
+     "id": "FISHING_ROD",
+     "used_up": false
+    }
+   ],
+   "room": "Event"
+  },
+  "schema": "visible_state/1",
+  "screen": {
+   "card_select": null,
+   "crystal_sphere": null,
+   "shown": [],
+   "unaffordable": []
+  }
+ },
+ {
+  "combat": null,
+  "decision": {
+   "kind": "RestSite",
+   "selected": 0
+  },
+  "map": {
+   "current": [
+    4,
+    6
+   ],
+   "nodes": [
+    {
+     "col": 3,
+     "next": [
+      [
+       2,
+       1
+      ],
+      [
+       4,
+       1
+      ],
+      [
+       6,
+       1
+      ]
+     ],
+     "quests": [],
+     "row": 0,
+     "type": "Ancient"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       1,
+       2
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       4,
+       2
+      ],
+      [
+       5,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    }
+   ],
+   "travelable": [
+    [
+     3,
+     7
+    ],
+    [
+     4,
+     7
+    ]
+   ],
+   "visited": [
+    [
+     3,
+     0
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     3,
+     4
+    ],
+    [
+     4,
+     5
+    ],
+    [
+     4,
+     6
+    ]
+   ]
+  },
+  "run": {
+   "act": 0,
+   "act_id": "OVERGROWTH",
+   "ascension": 10,
+   "boss_ids": [
+    "VANTOM_BOSS"
+   ],
+   "character": "SILENT",
+   "deck": [
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    }
+   ],
+   "floor": 7,
+   "gold": 47,
+   "hp": 50,
+   "max_hp": 70,
+   "potions": [
+    {
+     "id": "COLORLESS_POTION",
+     "slot": 0
+    },
+    {
+     "id": "FIRE_POTION",
+     "slot": 1
+    }
+   ],
+   "relics": [
+    {
+     "counter": null,
+     "id": "RING_OF_THE_SNAKE",
+     "used_up": false
+    },
+    {
+     "counter": 2,
+     "id": "FISHING_ROD",
+     "used_up": false
+    }
+   ],
+   "room": "RestSite"
+  },
+  "schema": "visible_state/1",
+  "screen": {
+   "card_select": null,
+   "crystal_sphere": null,
+   "shown": [],
+   "unaffordable": []
+  }
+ },
+ {
+  "combat": null,
+  "decision": {
+   "kind": "Rewards",
+   "selected": 0
+  },
+  "map": {
+   "current": [
+    2,
+    1
+   ],
+   "nodes": [
+    {
+     "col": 3,
+     "next": [
+      [
+       2,
+       1
+      ],
+      [
+       4,
+       1
+      ],
+      [
+       6,
+       1
+      ]
+     ],
+     "quests": [],
+     "row": 0,
+     "type": "Ancient"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       1,
+       2
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       4,
+       2
+      ],
+      [
+       5,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    }
+   ],
+   "travelable": [
+    [
+     2,
+     2
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     3,
+     2
+    ]
+   ],
+   "visited": [
+    [
+     3,
+     0
+    ],
+    [
+     2,
+     1
+    ]
+   ]
+  },
+  "run": {
+   "act": 0,
+   "act_id": "OVERGROWTH",
+   "ascension": 10,
+   "boss_ids": [
+    "VANTOM_BOSS"
+   ],
+   "character": "SILENT",
+   "deck": [
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    }
+   ],
+   "floor": 2,
+   "gold": 107,
+   "hp": 50,
+   "max_hp": 70,
+   "potions": [
+    {
+     "id": null,
+     "slot": 0
+    },
+    {
+     "id": null,
+     "slot": 1
+    }
+   ],
+   "relics": [
+    {
+     "counter": null,
+     "id": "RING_OF_THE_SNAKE",
+     "used_up": false
+    },
+    {
+     "counter": 1,
+     "id": "FISHING_ROD",
+     "used_up": false
+    }
+   ],
+   "room": "Monster"
+  },
+  "schema": "visible_state/1",
+  "screen": {
+   "card_select": null,
+   "crystal_sphere": null,
+   "shown": [],
+   "unaffordable": []
+  }
+ },
+ {
+  "combat": null,
+  "decision": {
+   "kind": "Shop",
+   "selected": 0
+  },
+  "map": {
+   "current": [
+    2,
+    3
+   ],
+   "nodes": [
+    {
+     "col": 3,
+     "next": [
+      [
+       2,
+       1
+      ],
+      [
+       4,
+       1
+      ],
+      [
+       6,
+       1
+      ]
+     ],
+     "quests": [],
+     "row": 0,
+     "type": "Ancient"
+    },
+    {
+     "col": 2,
+     "next": [
+      [
+       1,
+       2
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       3,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    },
+    {
+     "col": 4,
+     "next": [
+      [
+       4,
+       2
+      ],
+      [
+       5,
+       2
+      ]
+     ],
+     "quests": [],
+     "row": 1,
+     "type": "Monster"
+    }
+   ],
+   "travelable": [
+    [
+     1,
+     4
+    ],
+    [
+     2,
+     4
+    ],
+    [
+     3,
+     4
+    ]
+   ],
+   "visited": [
+    [
+     3,
+     0
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     2,
+     3
+    ]
+   ]
+  },
+  "run": {
+   "act": 0,
+   "act_id": "OVERGROWTH",
+   "ascension": 10,
+   "boss_ids": [
+    "VANTOM_BOSS"
+   ],
+   "character": "SILENT",
+   "deck": [
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    },
+    {
+     "enchant": null,
+     "id": "STRIKE_SILENT",
+     "upgrade": 0
+    }
+   ],
+   "floor": 4,
+   "gold": 107,
+   "hp": 50,
+   "max_hp": 70,
+   "potions": [
+    {
+     "id": "COLORLESS_POTION",
+     "slot": 0
+    },
+    {
+     "id": null,
+     "slot": 1
+    }
+   ],
+   "relics": [
+    {
+     "counter": null,
+     "id": "RING_OF_THE_SNAKE",
+     "used_up": false
+    },
+    {
+     "counter": 1,
+     "id": "FISHING_ROD",
+     "used_up": false
+    }
+   ],
+   "room": "Shop"
+  },
+  "schema": "visible_state/1",
+  "screen": {
+   "card_select": null,
+   "crystal_sphere": null,
+   "shown": [],
+   "unaffordable": [
+    {
+     "price": 166,
+     "ref": {
+      "id": "HAND_OF_GREED",
+      "pile": null,
+      "pos": -1,
+      "t": "card",
+      "upgrade": 0
+     },
+     "short_by": 59
+    },
+    {
+     "price": 150,
+     "ref": {
+      "id": "POTION_BELT",
+      "t": "relic"
+     },
+     "short_by": 43
+    },
+    {
+     "price": 194,
+     "ref": {
+      "id": "VENERABLE_TEA_SET",
+      "t": "relic"
+     },
+     "short_by": 87
+    },
+    {
+     "price": 189,
+     "ref": {
+      "id": "MEMBERSHIP_CARD",
+      "t": "relic"
+     },
+     "short_by": 82
+    }
+   ]
+  }
+ }
+]

@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/iRyougi/Modelib/spec/visible_state.v1.schema.json",
+  "title": "Modelib visible_state/1",
+  "description": "What the player can see on screen at one decision. Ids, numbers and positions only. Producers emit exactly these fields (additionalProperties false); a new field within version 1 is added here first. Consumers must ignore keys they do not know.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "decision", "run", "map", "combat", "screen"],
+  "properties": {
+    "schema": { "const": "visible_state/1" },
+    "decision": {
+      "type": "object", "additionalProperties": false, "required": ["kind", "selected"],
+      "properties": { "kind": { "type": "string" }, "selected": { "type": "integer" } }
+    },
+    "run": {
+      "type": "object", "additionalProperties": false,
+      "required": ["character", "ascension", "act", "act_id", "floor", "room", "gold", "hp", "max_hp", "deck", "relics", "potions", "boss_ids"],
+      "properties": {
+        "character": { "type": "string" },
+        "ascension": { "type": "integer" },
+        "act": { "type": "integer" },
+        "act_id": { "type": ["string", "null"] },
+        "floor": { "type": "integer" },
+        "room": { "type": ["string", "null"] },
+        "gold": { "type": "integer" },
+        "hp": { "type": "integer" },
+        "max_hp": { "type": "integer" },
+        "deck": { "type": "array", "items": { "$ref": "#/$defs/card" } },
+        "relics": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "counter", "used_up"],
+            "properties": { "id": { "type": "string" }, "counter": { "type": ["integer", "null"] }, "used_up": { "type": "boolean" } }
+          }
+        },
+        "potions": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["slot", "id"],
+            "properties": { "slot": { "type": "integer" }, "id": { "type": ["string", "null"] } }
+          }
+        },
+        "boss_ids": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "map": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object", "additionalProperties": false, "required": ["current", "visited", "travelable", "nodes"],
+          "properties": {
+            "current": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/coord" }] },
+            "visited": { "type": "array", "items": { "$ref": "#/$defs/coord" } },
+            "travelable": { "type": "array", "items": { "$ref": "#/$defs/coord" } },
+            "nodes": {
+              "type": "array",
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["col", "row", "type", "next", "quests"],
+                "properties": {
+                  "col": { "type": "integer" }, "row": { "type": "integer" }, "type": { "type": "string" },
+                  "next": { "type": "array", "items": { "$ref": "#/$defs/coord" } },
+                  "quests": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "combat": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["turn", "energy", "max_energy", "stars", "creatures", "orb_slots", "orbs", "hand", "draw", "discard", "exhaust", "play"],
+          "properties": {
+            "turn": { "type": "integer" }, "energy": { "type": "integer" }, "max_energy": { "type": "integer" }, "stars": { "type": "integer" },
+            "creatures": { "type": "array", "items": { "$ref": "#/$defs/creature" } },
+            "orb_slots": { "type": "integer" },
+            "orbs": {
+              "type": "array",
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["id", "passive", "evoke"],
+                "properties": { "id": { "type": "string" }, "passive": { "type": "number" }, "evoke": { "type": "number" } }
+              }
+            },
+            "hand": { "type": "array", "items": { "$ref": "#/$defs/hand_card" } },
+            "draw": {
+              "type": "object", "additionalProperties": false, "required": ["count", "cards"],
+              "description": "Sorted by id then upgrade: the draw order is never given.",
+              "properties": { "count": { "type": "integer" }, "cards": { "type": "array", "items": { "$ref": "#/$defs/card" } } }
+            },
+            "discard": { "type": "array", "items": { "$ref": "#/$defs/card" } },
+            "exhaust": { "type": "array", "items": { "$ref": "#/$defs/card" } },
+            "play": { "type": "array", "items": { "$ref": "#/$defs/card" } }
+          }
+        }
+      ]
+    },
+    "screen": {
+      "type": "object", "additionalProperties": false, "required": ["shown", "unaffordable", "card_select", "crystal_sphere"],
+      "properties": {
+        "shown": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["ref", "zone", "price"],
+            "properties": { "ref": { "$ref": "#/$defs/ref" }, "zone": { "type": "string" }, "price": { "type": ["integer", "null"] } }
+          }
+        },
+        "unaffordable": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["ref", "price", "short_by"],
+            "properties": { "ref": { "$ref": "#/$defs/ref" }, "price": { "type": "integer" }, "short_by": { "type": "integer" } }
+          }
+        },
+        "card_select": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object", "additionalProperties": false, "required": ["min", "max", "cancelable", "options", "selected"],
+              "properties": {
+                "min": { "type": "integer" }, "max": { "type": "integer" }, "cancelable": { "type": "boolean" },
+                "options": { "type": "array", "items": { "$ref": "#/$defs/card" } },
+                "selected": { "type": "array", "items": { "type": "integer" } }
+              }
+            }
+          ]
+        },
+        "crystal_sphere": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object", "additionalProperties": false, "required": ["width", "height", "divinations", "revealed"],
+              "properties": {
+                "width": { "type": "integer" }, "height": { "type": "integer" }, "divinations": { "type": "integer" },
+                "revealed": {
+                  "type": "array",
+                  "description": "Revealed cells only. item is set only once every cell of that item is revealed.",
+                  "items": {
+                    "type": "object", "additionalProperties": false, "required": ["x", "y", "has_item", "item"],
+                    "properties": { "x": { "type": "integer" }, "y": { "type": "integer" }, "has_item": { "type": "boolean" }, "item": { "type": ["string", "null"] } }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "$defs": {
+    "coord": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2, "description": "[col, row]" },
+    "card": {
+      "type": "object", "additionalProperties": false, "required": ["id", "upgrade", "enchant"],
+      "properties": { "id": { "type": "string" }, "upgrade": { "type": "integer" }, "enchant": { "type": ["string", "null"] } }
+    },
+    "hand_card": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "upgrade", "enchant", "cost_x", "cost", "star_cost", "playable", "target", "damage", "block", "hits"],
+      "properties": {
+        "id": { "type": "string" }, "upgrade": { "type": "integer" }, "enchant": { "type": ["string", "null"] },
+        "cost_x": { "type": "boolean" }, "cost": { "type": ["integer", "null"] }, "star_cost": { "type": ["integer", "null"] },
+        "playable": { "type": "boolean" }, "target": { "type": "string" },
+        "damage": { "type": ["integer", "null"] }, "block": { "type": ["integer", "null"] }, "hits": { "type": ["integer", "null"] }
+      }
+    },
+    "creature": {
+      "type": "object", "additionalProperties": false,
+      "required": ["pos", "id", "is_player", "side", "alive", "hp", "max_hp", "block", "powers", "intents"],
+      "properties": {
+        "pos": { "type": "integer" }, "id": { "type": ["string", "null"] }, "is_player": { "type": "boolean" },
+        "side": { "enum": ["ally", "enemy"] }, "alive": { "type": "boolean" },
+        "hp": { "type": "integer" }, "max_hp": { "type": "integer" }, "block": { "type": "integer" },
+        "powers": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "amount", "display", "debuff"],
+            "properties": { "id": { "type": "string" }, "amount": { "type": "integer" }, "display": { "type": "integer" }, "debuff": { "type": "boolean" } }
+          }
+        },
+        "intents": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "array",
+              "description": "Only the intents the game displays.",
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["type"],
+                "properties": { "type": { "type": "string" }, "damage": { "type": ["integer", "null"] }, "hits": { "type": "integer" } }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "ref": {
+      "description": "The typed ref of candidate descriptors v1 (card, creature, potion, relic, reward, event_option, rest_option, shop_entry, map_node, object).",
+      "type": "object", "required": ["t"],
+      "properties": { "t": { "type": "string" } }
+    }
+  }
+}

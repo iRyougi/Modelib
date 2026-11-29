@@ -1,0 +1,194 @@
+using System.Diagnostics;
+using System.Text.Json;
+using MegaCrit.Sts2.Core.Logging;
+using Modelib.Adapters;
+using Modelib.Protocol;
+
+namespace Modelib;
+
+/// <summary>
+/// Advice requests (decisions D25-D29). A mod calls ModelibApi.RequestAdvice on the main thread; the frame for the
+/// player's current decision is built read-only and queued; the model's advisor connection long-polls
+/// <c>advice_wait</c>, gets the frame (header carries <c>request_id</c>), and answers with <c>advice</c>
+/// (<c>choice</c> descriptor, <c>scores</c>, <c>note</c>). The answer, or an error, reaches the mod's callback on the
+/// main thread as JSON. Nothing is ever executed in the game. One advisor connection at a time.
+/// </summary>
+internal static class AdviceBroker
+{
+    private sealed class Request
+    {
+        public required string Id;
+        public required byte[] Frame;
+        public required List<JsonElement> Candidates;
+        public required Action<string> OnAnswer;
+        public required long DeadlineMs;
+    }
+
+    private static readonly object Gate = new();
+    private static readonly Queue<Request> Queued = new();
+    private static readonly Dictionary<string, Request> Sent = new(StringComparer.Ordinal);
+    private static readonly Stopwatch Clock = Stopwatch.StartNew();
+    private static long _advisorConnId;
+    private static IObservationEncoder? _advisorEncoder;
+    private static bool _advisorVisibleState;
+    private static int _nextId;
+
+    public static bool AdvisorConnected { get { lock (Gate) return _advisorConnId != 0; } }
+
+    public static void Register(long connId, IObservationEncoder encoder, bool visibleState)
+    {
+        lock (Gate)
+        {
+            if (_advisorConnId != 0 && _advisorConnId != connId)
+                throw new NotSupportedException($"已有建议连接 #{_advisorConnId}；同一时刻只允许一个建议连接。");
+            _advisorConnId = connId;
+            _advisorEncoder = encoder;
+            _advisorVisibleState = visibleState;
+            Monitor.PulseAll(Gate);
+        }
+    }
+
+    public static void Unregister(long connId)
+    {
+        List<Request> dropped;
+        lock (Gate)
+        {
+            if (_advisorConnId != connId) return;
+            _advisorConnId = 0;
+            _advisorEncoder = null;
+            dropped = Queued.Concat(Sent.Values).ToList();
+            Queued.Clear();
+            Sent.Clear();
+            Monitor.PulseAll(Gate);
+        }
+        foreach (var r in dropped) Deliver(r, Error(r.Id, "advisor_disconnected"));
+    }
+
+    /// <summary>ModelibApi.RequestAdvice (main thread). Errors are delivered through the callback too, never thrown.</summary>
+    public static void RequestOnMainThread(Action<string> onAnswer, int timeoutMs)
+    {
+        string id = "a" + Interlocked.Increment(ref _nextId);
+        IObservationEncoder? encoder;
+        bool visibleState;
+        lock (Gate) { encoder = _advisorEncoder; visibleState = _advisorVisibleState; }
+        if (encoder == null)
+        {
+            Deliver(onAnswer, Error(id, "no_advisor"));
+            return;
+        }
+        var (error, frame, candidates) = LiveRunController.BuildAdviceFrame(encoder, visibleState, id);
+        if (error != null)
+        {
+            Deliver(onAnswer, Error(id, error));
+            return;
+        }
+        lock (Gate)
+        {
+            Queued.Enqueue(new Request
+            {
+                Id = id, Frame = frame!, Candidates = candidates!, OnAnswer = onAnswer,
+                DeadlineMs = Clock.ElapsedMilliseconds + Math.Max(100, timeoutMs),
+            });
+            Monitor.PulseAll(Gate);
+        }
+    }
+
+    /// <summary>advice_wait (connection thread): the next queued request's frame, or {"timeout": true}.</summary>
+    public static byte[] Wait(long connId, int timeoutMs)
+    {
+        long until = Clock.ElapsedMilliseconds + Math.Clamp(timeoutMs, 0, 600_000);
+        lock (Gate)
+        {
+            while (true)
+            {
+                if (_advisorConnId != connId)
+                    throw new InvalidOperationException("本连接不是当前的建议连接。");
+                if (Queued.TryDequeue(out var r))
+                {
+                    Sent[r.Id] = r;
+                    return r.Frame;
+                }
+                long left = until - Clock.ElapsedMilliseconds;
+                if (left <= 0)
+                    return ProtocolV1.JsonPayload(JsonSerializer.SerializeToUtf8Bytes(new { timeout = true }));
+                Monitor.Wait(Gate, (int)Math.Min(left, int.MaxValue));
+            }
+        }
+    }
+
+    /// <summary>advice (connection thread): validates the answer against the request's candidates and hands it to the mod.</summary>
+    public static byte[] Answer(long connId, JsonElement root)
+    {
+        string id = root.TryGetProperty("request_id", out var idProp) && idProp.ValueKind == JsonValueKind.String
+            ? idProp.GetString()! : throw new ArgumentException("advice 缺少 request_id。");
+        Request r;
+        lock (Gate)
+        {
+            if (_advisorConnId != connId)
+                throw new InvalidOperationException("本连接不是当前的建议连接。");
+            if (!Sent.TryGetValue(id, out r!))
+                throw new ArgumentException($"未知或已结束的 request_id：{id}（可能已超时）。");
+        }
+
+        int? choiceIndex = null;
+        object? choice = null;
+        if (root.TryGetProperty("choice", out var c) && c.ValueKind != JsonValueKind.Null)
+        {
+            choiceIndex = ProtocolV1.MatchDescriptor(r.Candidates, c);
+            choice = r.Candidates[choiceIndex.Value];
+        }
+        double[]? scores = null;
+        if (root.TryGetProperty("scores", out var sc) && sc.ValueKind != JsonValueKind.Null)
+        {
+            if (sc.ValueKind != JsonValueKind.Array || sc.GetArrayLength() != r.Candidates.Count)
+                throw new ArgumentException($"scores 必须是长度为 {r.Candidates.Count}（候选数）的数组。");
+            scores = sc.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.Number ? e.GetDouble()
+                : throw new ArgumentException("scores 只能包含数字。")).ToArray();
+        }
+        string? note = null;
+        if (root.TryGetProperty("note", out var n) && n.ValueKind != JsonValueKind.Null)
+            note = n.ValueKind == JsonValueKind.String ? n.GetString() : throw new ArgumentException("note 必须是字符串。");
+        if (choice == null && scores == null && note == null)
+            throw new ArgumentException("advice 至少要给 choice、scores、note 中的一项。");
+
+        lock (Gate)
+        {
+            if (!Sent.Remove(id))
+                throw new ArgumentException($"request_id {id} 已超时。");
+        }
+        Deliver(r, JsonSerializer.Serialize(new { request_id = id, choice, choice_index = choiceIndex, scores, note }));
+        return ProtocolV1.JsonPayload(JsonSerializer.SerializeToUtf8Bytes(new { ok = true }));
+    }
+
+    /// <summary>Main-thread tick: requests past their deadline get {"error": "timeout"}.</summary>
+    public static void ExpireOnMainThread()
+    {
+        List<Request>? expired = null;
+        long now = Clock.ElapsedMilliseconds;
+        lock (Gate)
+        {
+            foreach (var r in Queued.Concat(Sent.Values))
+                if (r.DeadlineMs <= now) (expired ??= new()).Add(r);
+            if (expired == null) return;
+            var keep = Queued.Where(r => r.DeadlineMs > now).ToList();
+            Queued.Clear();
+            foreach (var r in keep) Queued.Enqueue(r);
+            foreach (var r in expired) Sent.Remove(r.Id);
+        }
+        foreach (var r in expired) Deliver(r, Error(r.Id, "timeout"));
+    }
+
+    private static string Error(string id, string error) => JsonSerializer.Serialize(new { request_id = id, error });
+
+    private static void Deliver(Request r, string json) => Deliver(r.OnAnswer, json);
+
+    private static void Deliver(Action<string> onAnswer, string json)
+    {
+        MainThreadDispatcher.EnqueueAsync(0, "advice-answer", () =>
+        {
+            try { onAnswer(json); }
+            catch (Exception ex) { Log.Error($"[Modelib] advice callback {onAnswer.Method.DeclaringType?.FullName} threw: {ex}"); }  // fail-open: another mod's callback must not break the bridge; logged with its type
+            return Task.FromResult(true);
+        }, isMutating: false);
+    }
+}

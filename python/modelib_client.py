@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""Single-file, standard-library client for Modelib (protocol modelib/1) with visible_state/1 support.
+
+Copy this file next to your agent. Typical use::
+
+    from modelib_client import ModelibClient
+    with ModelibClient() as c:
+        c.hello(adapter={"id": "none"}, capabilities=["visible_state"])
+        frame = c.reset(seed="MYSEED01", character="SILENT", ascension=10)
+        while not frame.done:
+            i = my_policy(frame.state, frame.candidates)      # index into frame.candidates
+            frame = c.step(descriptor=frame.candidates[i])     # or c.step(action=i)
+
+A frame's ``state`` is the visible_state/1 snapshot (see ``spec/visible_state.v1.schema.json``),
+``candidates`` the candidate descriptors v1, ``adapter_bytes`` the observation adapter's output (empty for "none").
+``validate_visible_state`` checks a state against the schema with no third-party package.
+"""
+from __future__ import annotations
+
+import json
+import socket
+import struct
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+PROTOCOL = "modelib/1"
+KIND_JSON, KIND_FRAME, KIND_ERROR = 0, 1, 2
+TERMINAL_KINDS = ("GameOver", "Stuck")
+SCHEMA_PATH = Path(__file__).resolve().parent.parent / "spec" / "visible_state.v1.schema.json"
+
+
+class ModelibError(RuntimeError):
+    """An error reply from Modelib (refused request, unsupported capability, failed step, ...)."""
+
+
+@dataclass
+class Frame:
+    header: dict[str, Any]
+    adapter_bytes: bytes
+    state: dict[str, Any] | None = field(default=None)
+
+    @property
+    def kind(self) -> str:
+        return self.header["decision"]["kind"]
+
+    @property
+    def candidates(self) -> list[dict[str, Any]]:
+        return self.header["candidates"]
+
+    @property
+    def done(self) -> bool:
+        return self.kind in TERMINAL_KINDS
+
+
+class ModelibClient:
+    """One connection. With kinds (e.g. ["Combat"]) the model handles only those decisions and the player the rest;
+    a step then waits while the player acts, so give it a large wait_timeout_ms and a matching socket timeout.
+    Every write (reset, step) carries a fresh seq; a resent request with the same seq returns the
+    first reply, so after a timeout you may resend the same dict unchanged."""
+
+    def __init__(self, host: str = "127.0.0.1", port: int = 8765, timeout: float = 120.0) -> None:
+        self.sock = socket.create_connection((host, port), timeout=timeout)
+        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.sock.settimeout(timeout)
+        self.seq = 0
+        self.hello_reply: dict[str, Any] | None = None
+
+    def __enter__(self) -> "ModelibClient":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        try:
+            self._send({"op": "close"})
+        except OSError:
+            pass  # the server may already have closed the socket
+        self.sock.close()
+
+    # -- protocol ---------------------------------------------------------------------------------------------
+    def status(self) -> dict[str, Any]:
+        return self._json(self._roundtrip({"op": "status"}))
+
+    def hello(self, adapter: dict[str, Any], capabilities: list[str] | None = None) -> dict[str, Any]:
+        """adapter: {"id": "none"} or {"id": "alphadefect", "obs_format": 23, ...}; capabilities e.g. ["visible_state"]."""
+        reply = self._json(self._roundtrip({"op": "hello", "protocol": PROTOCOL, "adapter": adapter,
+                                            "capabilities": list(capabilities or [])}))
+        self.hello_reply = reply
+        return reply
+
+    def reset(self, seed: str, character: str = "SILENT", ascension: int = 10, *, auto_gold: bool = True,
+              auto_relics: bool = False, loop_cut: bool = True, kinds: list[str] | None = None,
+              wait_timeout_ms: int = 60000) -> Frame:
+        """Start a new run from the main menu. auto_relics (take no-downside relics automatically) needs the
+        AlphaDefect catalog on the game side, so it is off by default."""
+        req = {"op": "reset", "seq": self._next_seq(), "mode": "run", "game_mode": "standard", "seed": seed,
+               "character": character, "ascension": int(ascension), "auto_gold": auto_gold, "auto_relics": auto_relics,
+               "loop_cut": loop_cut, "stall_turns": 0, "wait_timeout_ms": wait_timeout_ms, "run_id": uuid.uuid4().hex}
+        if kinds is not None:
+            req["kinds"] = list(kinds)
+        return self._frame(self._roundtrip(req))
+
+    def attach(self, *, auto_gold: bool = True, auto_relics: bool = False, kinds: list[str] | None = None,
+               wait_timeout_ms: int = 60000) -> Frame:
+        """Take control of the run already in progress (started in the game's menu, by reset, or a continued save),
+        from its current decision. Needs the "attach" capability in hello. frame.header["attached_mid_run"] is true
+        when the run was past its first map node (run-history features of the alphadefect adapter are then partial)."""
+        req = {"op": "attach", "seq": self._next_seq(), "auto_gold": auto_gold, "auto_relics": auto_relics,
+               "loop_cut": True, "stall_turns": 0, "wait_timeout_ms": wait_timeout_ms}
+        if kinds is not None:
+            req["kinds"] = list(kinds)
+        return self._frame(self._roundtrip(req))
+
+    def release(self) -> dict[str, Any]:
+        """Stop controlling and give the run back to the player, leaving it as it is (needs "attach" in hello)."""
+        return self._json(self._roundtrip({"op": "release"}))
+
+    def step(self, action: int | None = None, descriptor: dict[str, Any] | None = None,
+             wait_timeout_ms: int = 60000) -> Frame:
+        if (action is None) == (descriptor is None):
+            raise ValueError("pass exactly one of action (index) or descriptor (a candidate from the frame header)")
+        req: dict[str, Any] = {"op": "step", "seq": self._next_seq(), "wait_timeout_ms": wait_timeout_ms}
+        if action is not None:
+            req["action"] = int(action)
+        else:
+            req["descriptor"] = descriptor
+        return self._frame(self._roundtrip(req))
+
+    def advice_wait(self, wait_timeout_ms: int = 30000) -> Frame | None:
+        """Advisor connection (hello with "advise"): wait for the next advice request; None on timeout. The frame
+        header carries request_id; answer it with advice()."""
+        kind, body = self._roundtrip({"op": "advice_wait", "wait_timeout_ms": wait_timeout_ms})
+        if kind == KIND_JSON:
+            return None
+        return self._frame((kind, body))
+
+    def advice(self, request_id: str, choice: dict[str, Any] | None = None, scores: list[float] | None = None,
+               note: str | None = None) -> dict[str, Any]:
+        """Answer an advice request: a candidate descriptor from that frame, per-candidate scores, and/or a note."""
+        return self._json(self._roundtrip({"op": "advice", "request_id": request_id, "choice": choice,
+                                           "scores": scores, "note": note}))
+
+    # -- framing ----------------------------------------------------------------------------------------------
+    def _next_seq(self) -> int:
+        self.seq += 1
+        return self.seq
+
+    def _send(self, req: dict[str, Any]) -> None:
+        self.sock.sendall((json.dumps(req, ensure_ascii=False) + "\n").encode("utf-8"))
+
+    def _roundtrip(self, req: dict[str, Any]) -> tuple[int, bytes]:
+        self._send(req)
+        (n,) = struct.unpack("<i", _read_exact(self.sock, 4))
+        if n <= 0:
+            raise ModelibError(f"bad reply length {n}")
+        payload = _read_exact(self.sock, n)
+        kind, body = payload[0], payload[1:]
+        if kind == KIND_ERROR:
+            raise ModelibError(body.decode("utf-8", "replace"))
+        return kind, body
+
+    @staticmethod
+    def _json(reply: tuple[int, bytes]) -> dict[str, Any]:
+        kind, body = reply
+        if kind != KIND_JSON:
+            raise ModelibError(f"expected a JSON reply, got kind {kind}")
+        return json.loads(body.decode("utf-8"))
+
+    @staticmethod
+    def _frame(reply: tuple[int, bytes]) -> Frame:
+        kind, body = reply
+        if kind != KIND_FRAME:
+            raise ModelibError(f"expected a decision frame, got kind {kind}")
+        (hlen,) = struct.unpack_from("<i", body, 0)
+        if hlen < 0 or 4 + hlen > len(body):
+            raise ModelibError(f"frame header length out of range: {hlen}")
+        header = json.loads(body[4:4 + hlen].decode("utf-8"))
+        return Frame(header=header, adapter_bytes=body[4 + hlen:], state=header.get("state"))
+
+
+def _read_exact(sock: socket.socket, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise ModelibError("connection closed by Modelib")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+# -- visible_state/1 schema check (the subset of JSON Schema the schema file uses) -------------------------------
+_TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "null": type(None)}
+
+
+def load_schema(path: str | Path = SCHEMA_PATH) -> dict[str, Any]:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def validate_visible_state(state: Any, schema: dict[str, Any] | None = None) -> list[str]:
+    """Problems found (empty = valid). Supports type, const, enum, required, properties, additionalProperties false,
+    items, minItems, maxItems, oneOf and local $ref, which is all visible_state.v1.schema.json uses."""
+    schema = schema or load_schema()
+    errors: list[str] = []
+    _check(state, schema, schema, "$", errors)
+    return errors
+
+
+def _type_ok(value: Any, t: str) -> bool:
+    if t == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if t == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, _TYPES[t])
+
+
+def _check(v: Any, s: dict[str, Any], root: dict[str, Any], path: str, errors: list[str]) -> None:
+    if "$ref" in s:
+        node: Any = root
+        for part in s["$ref"].lstrip("#/").split("/"):
+            node = node[part]
+        _check(v, node, root, path, errors)
+        return
+    if "oneOf" in s:
+        matches = sum(1 for sub in s["oneOf"] if not _sub_errors(v, sub, root, path))
+        if matches != 1:
+            errors.append(f"{path}: matches {matches} of oneOf")
+        return
+    if "const" in s and v != s["const"]:
+        errors.append(f"{path}: expected {s['const']!r}")
+    if "enum" in s and v not in s["enum"]:
+        errors.append(f"{path}: {v!r} not in {s['enum']}")
+    if "type" in s:
+        types = s["type"] if isinstance(s["type"], list) else [s["type"]]
+        if not any(_type_ok(v, t) for t in types):
+            errors.append(f"{path}: expected {types}, got {type(v).__name__}")
+            return
+    if isinstance(v, dict):
+        for k in s.get("required", []):
+            if k not in v:
+                errors.append(f"{path}: missing {k}")
+        props = s.get("properties", {})
+        for k, sub in v.items():
+            if k in props:
+                _check(sub, props[k], root, f"{path}.{k}", errors)
+            elif s.get("additionalProperties") is False:
+                errors.append(f"{path}: unexpected key {k}")
+    if isinstance(v, list):
+        if "minItems" in s and len(v) < s["minItems"]:
+            errors.append(f"{path}: fewer than {s['minItems']} items")
+        if "maxItems" in s and len(v) > s["maxItems"]:
+            errors.append(f"{path}: more than {s['maxItems']} items")
+        if "items" in s:
+            for i, item in enumerate(v):
+                _check(item, s["items"], root, f"{path}[{i}]", errors)
+
+
+def _sub_errors(v: Any, s: dict[str, Any], root: dict[str, Any], path: str) -> list[str]:
+    errs: list[str] = []
+    _check(v, s, root, path, errs)
+    return errs

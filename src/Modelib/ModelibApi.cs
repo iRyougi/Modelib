@@ -1,0 +1,157 @@
+using Godot;
+using MegaCrit.Sts2.Core.Logging;
+
+namespace Modelib;
+
+/// <summary>Who controls the run right now.</summary>
+public enum ModelibControl
+{
+    /// <summary>No model has said hello on the bridge.</summary>
+    Waiting,
+    /// <summary>A model is connected; the player has control (no run attached, or control was released).</summary>
+    Player,
+    /// <summary>A model controls a run (after reset or attach).</summary>
+    Model,
+}
+
+/// <summary>
+/// Public C# API for other mods built on top of Modelib (status lines, control panels, settings screens).
+/// Declare the dependency in your mod manifest (<c>"dependencies": [{"id": "Modelib", "min_version": "0.4.0"}]</c>)
+/// and reference Modelib.dll without copying it. Preview: until 1.0 members may still change between minor versions;
+/// from 1.0 on they are only ever added within a major <see cref="Version"/>.
+/// Call everything on the Godot main thread. Modelib itself adds no UI; status lines, hotkeys and panels belong in such mods.
+/// </summary>
+public static class ModelibApi
+{
+    /// <summary>Version of this C# API (semantic versioning; separate from the wire protocol).</summary>
+    public const string Version = "0.1.0";
+
+    /// <summary>Wire protocol spoken to external models, e.g. "modelib/1".</summary>
+    public static string Protocol => global::Modelib.Protocol.ProtocolV1.Name;
+
+    /// <summary>"isolated" (copy started by the launch scripts) or "client" (the player's own game, e.g. from Steam).</summary>
+    public static string Mode => ModelibMode.Name;
+
+    /// <summary>Loopback TCP port models connect to.</summary>
+    public static int Port => BridgeServer.Port;
+
+    /// <summary>Whether the AlphaDefect catalog is loaded (needed by the alphadefect adapter and auto_relics).</summary>
+    public static bool CatalogLoaded => LiveHooks.CatalogLoaded;
+
+    /// <summary>Current controller of the run.</summary>
+    public static ModelibControl Control =>
+        LiveRunController.ModelInControl ? ModelibControl.Model
+        : BridgeServer.HelloConnections > 0 ? ModelibControl.Player
+        : ModelibControl.Waiting;
+
+    /// <summary>Raised on the main thread, at most once per frame, when <see cref="Control"/> changes.</summary>
+    public static event Action<ModelibControl>? ControlChanged;
+
+    /// <summary>
+    /// The decision the model has been given and not answered yet, as the frame-header JSON it received
+    /// (decision, candidate descriptors, and visible_state if the model asked for it); null when there is none.
+    /// </summary>
+    public static string? CurrentDecisionJson => LiveRunController.CurrentHeaderJson;
+
+    /// <summary>True while the model waits for the player to handle a decision outside its scope ("kinds").</summary>
+    public static bool WaitingForPlayer => LiveRunController.WaitingForPlayer;
+
+    /// <summary>Raised on the main thread when a decision frame is handed to the model (argument: frame-header JSON).</summary>
+    public static event Action<string>? DecisionReady;
+
+    /// <summary>Raised on the main thread right after the model's choice is carried out (argument: the chosen candidate descriptor JSON).</summary>
+    public static event Action<string>? DecisionTaken;
+
+    /// <summary>Whether a model is connected with the "advise" capability.</summary>
+    public static bool AdvisorConnected => AdviceBroker.AdvisorConnected;
+
+    /// <summary>
+    /// Asks the connected advisor model about the decision in front of the player, without doing anything in the game.
+    /// <paramref name="onAnswer"/> runs on the main thread with JSON:
+    /// <c>{"request_id", "choice": descriptor|null, "choice_index": n|null, "scores": [..]|null, "note": text|null}</c>,
+    /// or <c>{"request_id", "error": "..."}</c> (no_advisor, model_in_control, not_ready, unsupported, timeout, advisor_disconnected, ...).
+    /// Supported decisions: Combat, Map, CardReward, Rewards, Event, RestSite, Shop, Treasure.
+    /// </summary>
+    public static void RequestAdvice(Action<string> onAnswer, int timeoutMs = 10_000) =>
+        AdviceBroker.RequestOnMainThread(onAnswer, timeoutMs);
+
+    /// <summary>
+    /// Raised on the main thread when the decision in front of the player changes while the player has control
+    /// (argument: decision kind, e.g. "Combat", or "" when there is none). Only polled while someone subscribes.
+    /// </summary>
+    public static event Action<string>? PlayerDecisionChanged;
+
+    /// <summary>
+    /// Gives control back to the player now, leaving the run exactly as it is (same as the protocol's release).
+    /// The model can take control again with attach. Returns false if no model was in control.
+    /// </summary>
+    public static bool Release()
+    {
+        if (!LiveRunController.ModelInControl) return false;
+        MainThreadDispatcher.EnqueueAsync(0, "api-release", () =>
+        {
+            LiveRunController.ReleaseOnMainThread();
+            return Task.FromResult(true);
+        });
+        return true;
+    }
+
+    private static ModelibControl _last = ModelibControl.Waiting;
+
+    internal static void Install()
+    {
+        if (Engine.GetMainLoop() is SceneTree tree)
+            tree.Connect(SceneTree.SignalName.ProcessFrame, Callable.From(OnProcessFrame));
+    }
+
+    private static int _tick;
+    private static string _lastPlayerDecision = "";
+    private static bool _peekFailedLogged;
+
+    private static void OnProcessFrame()
+    {
+        AdviceBroker.ExpireOnMainThread();
+        RaiseIfChanged();
+        if (PlayerDecisionChanged != null && ++_tick % 10 == 0) PollPlayerDecision();
+    }
+
+    private static void PollPlayerDecision()
+    {
+        string kind = "";
+        if (Control != ModelibControl.Model || WaitingForPlayer)
+        {
+            try { kind = LiveRunController.PeekPlayerDecisionKind() ?? ""; }
+            catch (Exception ex)
+            {
+                if (!_peekFailedLogged) Log.Error($"[Modelib] reading the player's decision failed: {ex}");  // fail-open: reported as "no decision"; logged once
+                _peekFailedLogged = true;
+            }
+        }
+        if (kind == _lastPlayerDecision) return;
+        _lastPlayerDecision = kind;
+        Notify(PlayerDecisionChanged, kind, nameof(PlayerDecisionChanged));
+    }
+
+    private static void RaiseIfChanged()
+    {
+        var now = Control;
+        if (now == _last) return;
+        _last = now;
+        Log.Info($"[Modelib] control: {now}");
+        Notify(ControlChanged, now, nameof(ControlChanged));
+    }
+
+    internal static void RaiseDecisionReady(string headerJson) => Notify(DecisionReady, headerJson, nameof(DecisionReady));
+
+    internal static void RaiseDecisionTaken(string descriptorJson) => Notify(DecisionTaken, descriptorJson, nameof(DecisionTaken));
+
+    private static void Notify<T>(Action<T>? handlers, T arg, string name)
+    {
+        if (handlers == null) return;
+        foreach (Action<T> h in handlers.GetInvocationList())
+        {
+            try { h(arg); }
+            catch (Exception ex) { Log.Error($"[Modelib] {name} subscriber {h.Method.DeclaringType?.FullName} threw: {ex}"); }  // fail-open: another mod's handler must not break the model's frame; logged with the subscriber's type
+        }
+    }
+}

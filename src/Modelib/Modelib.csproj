@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <AssemblyName>Modelib</AssemblyName>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>false</InvariantGlobalization>
+
+    <_UserHome Condition="'$(HOME)' != ''">$(HOME)</_UserHome>
+    <_UserHome Condition="'$(_UserHome)' == ''">$(USERPROFILE)</_UserHome>
+
+    <Sts2GameAssemblies Condition="'$(Sts2GameAssemblies)' == ''">$(STS2_GAME_ASSEMBLIES)</Sts2GameAssemblies>
+    <Sts2GameAssemblies Condition="'$(Sts2GameAssemblies)' == ''">$(_UserHome)/.local/share/sls2/game/v0.114.0</Sts2GameAssemblies>
+
+    <!-- AlphaDefect-Public f77831b encoder sources, vendored byte for byte (see ../../vendor/alphadefect/UPSTREAM.md). -->
+    <AdVendorEngine>$(MSBuildThisFileDirectory)../../vendor/alphadefect/engine/Sts2Headless/Engine</AdVendorEngine>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="sts2">
+      <HintPath>$(Sts2GameAssemblies)/sts2.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="GodotSharp">
+      <HintPath>$(Sts2GameAssemblies)/GodotSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(Sts2GameAssemblies)/0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(AdVendorEngine)/Observation.cs" Link="Vendor/AlphaDefect/Observation.cs" />
+    <Compile Include="$(AdVendorEngine)/ObservationOracle.cs" Link="Vendor/AlphaDefect/ObservationOracle.cs" />
+    <Compile Include="$(AdVendorEngine)/Decision.cs" Link="Vendor/AlphaDefect/Decision.cs" />
+    <Compile Include="$(AdVendorEngine)/Vocab.cs" Link="Vendor/AlphaDefect/Vocab.cs" />
+    <Compile Include="$(AdVendorEngine)/Obs/**/*.cs" Link="Vendor/AlphaDefect/Obs/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="$(AdVendorEngine)/Compat/**/*.cs" Link="Vendor/AlphaDefect/Compat/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Modelib.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The encoder used to be linked from an external checkout; fail instead of silently ignoring the old variables. -->
+  <Target Name="RejectRetiredEngineVariables" BeforeTargets="BeforeBuild" Condition="'$(ADPORT_PUBLIC_ENGINE)' != '' Or '$(MODELIB_AD_ENGINE)' != ''">
+    <Error Text="ADPORT_PUBLIC_ENGINE / MODELIB_AD_ENGINE 已不再使用：AlphaDefect 编码源码已放进 modelib/vendor/alphadefect，请取消这个环境变量。" />
+  </Target>
+
+</Project>
