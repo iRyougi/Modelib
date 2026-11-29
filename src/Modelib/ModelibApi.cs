@@ -24,7 +24,7 @@ public enum ModelibControl
 public static class ModelibApi
 {
     /// <summary>Version of this C# API (semantic versioning; separate from the wire protocol).</summary>
-    public const string Version = "0.1.0";
+    public const string Version = "0.2.0";
 
     /// <summary>Wire protocol spoken to external models, e.g. "modelib/1".</summary>
     public static string Protocol => global::Modelib.Protocol.ProtocolV1.Name;
@@ -77,6 +77,19 @@ public static class ModelibApi
 
     /// <summary>Model packages found among the loaded mods (mods whose manifest has a "modelib_model" field).</summary>
     public static IReadOnlyList<ModelibModelInfo> Models => ModelPackages.List();
+
+    /// <summary>
+    /// Asks the model to play the run in progress (or the next run, if none is in progress): starts an enabled model
+    /// package that plays this character if none runs, and its runner takes over. Returns null on success, else why not.
+    /// Installing a model package never makes it play by itself; this (or the config file's "model") does.
+    /// </summary>
+    public static string? RequestPlay() => ModelPackages.RequestPlay();
+
+    /// <summary>Withdraws the play request and gives control back to the player now; the run is left as it is.</summary>
+    public static void CancelPlay() => ModelPackages.CancelPlay();
+
+    /// <summary>Whether the model is asked to play the run in progress.</summary>
+    public static bool PlayRequested => ModelPackages.PlayRequested;
 
     /// <summary>Id of the running package for a role ("play" or "advise"), or null.</summary>
     public static string? RunningModel(string role) => ModelPackages.RunningId(role);
@@ -131,7 +144,7 @@ public static class ModelibApi
         RaiseIfChanged();
         if (++_modelTick % 30 == 0)
         {
-            try { ModelPackages.ApplyConfigOnMainThread(); }
+            try { ModelPackages.TickOnMainThread(); }
             catch (Exception ex) { if (!_modelFailLogged) Log.Error($"[Modelib] model package selection failed: {ex}"); _modelFailLogged = true; }  // fail-open: logged once; the bridge itself keeps running
         }
         if (PlayerDecisionChanged != null && ++_tick % 10 == 0) PollPlayerDecision();

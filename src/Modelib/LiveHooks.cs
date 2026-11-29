@@ -226,10 +226,11 @@ internal static class LiveHooks
     /// Loads the AlphaDefect catalog once if it can be found (decision D23: optional). Without it the bridge still runs;
     /// only the alphadefect adapter and auto_relics, which need it, are refused. Main thread only.
     /// </summary>
-    public static bool TryLoadCatalog()
+    public static bool TryLoadCatalog(string? packageDir = null)
     {
         if (CatalogLoaded) return true;
-        string? catalogDir = ResolveCatalogDir();
+        // Configured location first (environment, config file, default checkout), then a model package's own copy.
+        string? catalogDir = ResolveCatalogDir() ?? (packageDir != null && Directory.Exists(packageDir) ? packageDir : null);
         if (catalogDir == null)
         {
             CatalogProblem = $"未找到 AlphaDefect catalog 目录（设置 MODELIB_AD_CATALOG_DIR，或在 {ModelibConfig.Path} 里写 catalog_dir）";

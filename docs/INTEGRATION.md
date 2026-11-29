@@ -142,6 +142,7 @@ Modelib 只做接口：协议、观测适配器、接管与交还。状态显示
 - 可读：`ModelibApi.Version`（C# 接口版本，语义化版本；**现在是 0.x 预览版**，1.0 之前次版本之间仍可能改动，1.0 起同一主版本内只增不改）、`Protocol`、`Mode`、`Port`、`CatalogLoaded`、`Control`（`Waiting` / `Player` / `Model`）、`CurrentDecisionJson`（模型手上还没回答的那一帧的帧头 JSON：决策、候选描述符，模型声明了 visible_state 时还有局面；没有时为 null）、`WaitingForPlayer`（模型正在等玩家处理范围外的决策）。
 - 事件：`ControlChanged`（控制方变化）、`DecisionReady`（一帧交给模型时，参数为帧头 JSON）、`DecisionTaken`（模型的选择执行之后，参数为所选候选的描述符 JSON）。都在主线程触发；订阅者抛出的异常会被记进日志，不影响模型的帧。
 - 方法：`Release()`，立刻把控制交还玩家，对局保持原样。
+- 接管：`RequestPlay()`、`CancelPlay()`、`PlayRequested`（见第 9 节）。
 - 建议：`AdvisorConnected`（是否有模型以 `advise` 能力连着）；`RequestAdvice(onAnswer, timeoutMs = 10000)`，回调在主线程收到 JSON：`{"request_id","choice","choice_index","scores","note"}`，出错时为 `{"request_id","error"}`，错误包括 `no_advisor`、`model_in_control`、`not_ready`、`unsupported`、`timeout`、`advisor_disconnected`；事件 `PlayerDecisionChanged`，玩家控制时，面前的决策换了就触发，参数为决策类型，没有决策时为空串，只在有订阅者时才检查。
 - 都在 Godot 主线程上调用。
 
@@ -149,34 +150,45 @@ Modelib 本身不带任何界面元素。
 
 ## 9. 模型包：让玩家拷进去就能用
 
-模型包是一个普通的 mod 文件夹，玩家像装别的 mod 一样装它：拷进游戏的 `mods/`，或者从创意工坊订阅。文件夹里有：
+模型包是一个普通的 mod 文件夹，玩家像装别的 mod 一样装它：拷进游戏的 `mods/`，或者从创意工坊订阅。**装上并启用只表示"有这个模型可用"，它不会自己开始打**：
+- **给建议**：有 mod 调用 `RequestAdvice` 时自动启动。
+- **接管对局**：只在被要求时才接管，例如玩家在 `Modelib.Autoplay` 里按 F8。
 
-- 游戏的 mod 清单（如 `MyModel.json`）：`has_dll` 和 `has_pck` 都写 `false`，依赖里写 `{"id": "Modelib", "min_version": "0.5.0"}`，再加一个 `modelib_model` 字段（游戏不认识这个字段，会直接忽略）：
+模型包文件夹里有：
+
+- 游戏的 mod 清单（如 `MyModel.json`）：`has_dll` 和 `has_pck` 都写 `false`，依赖里写 `{"id": "Modelib", "min_version": "0.6.0"}`，再加一个 `modelib_model` 字段（游戏不认识这个字段，会直接忽略）：
 
   ```json
-  "modelib_model": {"id": "my-silent-model", "name": "My Silent model", "version": "1.0.0", "role": "play",
-                    "command": ["runner/my_model_runner.exe"], "characters": ["SILENT"], "description": "…"}
+  "modelib_model": {"id": "my-silent-model", "name": "My Silent model", "version": "1.0.0",
+                    "roles": ["play", "advise"], "command": ["runner/runner.exe"], "characters": ["SILENT"],
+                    "catalog": "runner/engine/catalog", "description": "…"}
   ```
 
-  - `role`：`play`（接管并打）或 `advise`（只给建议）。
+  - `roles`：这个模型能做什么，`play`（接管并打）、`advise`（给建议），可以都写。同一个进程同时服务它写的所有用途。旧的 `"role": "play"` 写法仍然认。
   - `command`：第一项是模型包目录里的程序（目录里找不到时按 PATH 查找），参数里可以用 `{port}`、`{host}`。
   - `characters`：可选，写了就只用于这些角色。
+  - `catalog`：可选，包内一个 AlphaDefect catalog 目录。Modelib 自己没配置 catalog 时就用这一份，玩家不用做任何设置。catalog 是游戏派生数据、不在 MIT 范围内，公开发布的包要不要带，由包的作者自己判断。
   - 不要另外放一个描述用的 `.json` 文件：游戏会把 mod 文件夹里的每个 `.json` 都当成 mod 清单来读。
 - 运行程序和权重。最好打包成不依赖本机环境的程序（例如 Python 模型用 PyInstaller 打包），这样玩家不用装 Python。启动时游戏日志会出现一条"没有加载 DLL 或 PCK"的警告，属于正常现象。
 
-**怎么选、什么时候启动**：同一时刻最多运行一个 `play` 模型和一个 `advise` 模型，默认一个都不启动。
+**什么时候启动、谁来决定打**：同一时刻最多运行一个 `play` 模型和一个 `advise` 模型（一个包可以同时占两个）。
 
-- 配置文件 `%APPDATA%\Modelib\config.json` 的 `"model"` 可以写一个 id（游戏启动后就拉起），也可以写成按角色对应的表，如 `{"SILENT": "my-silent-model", "DEFECT": "my-defect-model"}`：每当有对局在进行，就按这局的角色启动对应的模型包，换角色就换模型。`"advise_model"` 写建议模型的 id。
-- 别的 mod 用 `ModelibApi.Models` 列出模型包，用 `StartModel(id)`、`StopModel(id)`、`RunningModel(role)` 控制，`ModelExited` 事件通知程序退出（不会自动重启）。
+- **给建议**：有 mod 调用 `ModelibApi.RequestAdvice` 而没有建议模型连着时，Modelib 启动第一个启用的、能 `advise` 的模型包，请求等它连上后再处理（启动期间额外等待最多 60 秒）。
+- **接管对局**：`ModelibApi.RequestPlay()` 请求让模型打当前这一局，没有对局时就等下一局。Modelib 会启动能打这个角色的模型包，运行程序看到请求后接管。`CancelPlay()` 撤回请求，并立刻把控制交还玩家，对局保持原样。官方的 **`Modelib.Autoplay`**（本仓库 [`autoplay/`](../autoplay)）就是做这件事的小 mod：按 F8 让模型打，再按一次收回来，右上角一行文字说明当前状态。
+- **配置文件**（给高级用户，可选）：`%APPDATA%\Modelib\config.json` 的 `"model"` 写一个 id，或者写按角色对应的表，如 `{"SILENT": "my-silent-model"}`。写了就表示"每一局都让模型打"，也就是对每一局自动发出 `RequestPlay`。`"advise_model"` 指定用哪个模型给建议。
+- 别的 mod 还能用 `ModelibApi.Models` 列出模型包，用 `StartModel(id)`、`StopModel(id)`、`RunningModel(role)` 直接控制，`ModelExited` 事件通知程序退出（不会自动重启）。
 
-**运行程序怎么写**：它就是一个普通客户端，Modelib 通过环境变量 `MODELIB_PORT`、`MODELIB_HOST`、`MODELIB_MODEL_ID`、`MODELIB_MODEL_ROLE` 告诉它往哪里连。`python/modelib_client.py` 里的两个循环已经处理好连接、重连、接管、交还：
+**运行程序怎么写**：它就是一个普通客户端，Modelib 通过环境变量 `MODELIB_PORT`、`MODELIB_HOST`、`MODELIB_MODEL_ID`、`MODELIB_MODEL_ROLES`（如 `play,advise`）告诉它往哪里连、要做什么。最简单的写法是调用 `python/modelib_client.py` 的 `run_model(choose=…, advise=…)`，它按 `MODELIB_MODEL_ROLES` 同时运行：
 
-- `run_play_loop(choose)`：玩家开局后，如果没有别的模型在控制，就接管并用 `choose(frame) -> 候选下标` 打到终局，然后交还。每局只接管一次：玩家中途收回控制（`release`）后，要到下一局才会再接管。
+- `run_play_loop(choose)`：只在 `status` 显示 `play_requested` 时接管，用 `choose(frame) -> 候选下标` 打到终局或玩家收回控制，然后交还。每个请求只接管一次（`play_request_id`）。
 - `run_advise_loop(advise)`：回答建议请求，`advise(frame) -> (候选下标或 None, 各候选分数或 None, 说明或 None)`。
 
 模板见 [`examples/model-package-random`](../examples/model-package-random)：`python build.py` 生成 `dist/Modelib.Model.Random/`，拷进 `mods/` 即可。
 
-**日志与安全**：运行程序的输出写到 `%APPDATA%\Modelib\logs\<id>.log`；游戏退出时它会一并结束（Windows 上用 Job Object）。模型包运行的是本地程序，信任级别和安装一个 mod 相同，只装你信任的模型包。比赛模式下只启动 sha256 列在 `MODELIB_MODEL_SHA256` 里的运行程序。`status` 应答里的 `models`、`model_problems` 列出发现的模型包和加载问题。
+**日志与安全**：
+- 运行程序的输出写到 `%APPDATA%\Modelib\logs\<id>.log`；游戏退出时它会一并结束（Windows 上用 Job Object）。
+- 模型包运行的是本地程序，信任级别和安装一个 mod 相同，只装你信任的模型包。比赛模式下只启动 sha256 列在 `MODELIB_MODEL_SHA256` 里的运行程序。
+- `status` 应答里的 `models`、`model_problems`、`play_requested`、`play_request_id` 分别给出发现的模型包、加载问题和接管请求的状态。
 
 ## 10. 常见错误
 

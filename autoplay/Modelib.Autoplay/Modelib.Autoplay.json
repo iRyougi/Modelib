@@ -1,0 +1,12 @@
+{
+  "id": "Modelib.Autoplay",
+  "name": "Modelib Autoplay",
+  "author": "Modelib",
+  "description": "Press F8 to let an installed Modelib model package play your run; press F8 again to take control back.",
+  "version": "0.1.0",
+  "has_pck": false,
+  "has_dll": true,
+  "dependencies": [{ "id": "Modelib", "min_version": "0.6.0" }],
+  "affects_gameplay": false,
+  "min_game_version": "0.114.0"
+}

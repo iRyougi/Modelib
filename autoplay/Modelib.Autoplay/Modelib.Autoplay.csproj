@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Modelib.Autoplay: F8 lets an installed model package play the run (and F8 again takes control back).
+    Built on ModelibApi only. Install: Modelib.Autoplay.dll + Modelib.Autoplay.json into <game>/mods/Modelib.Autoplay/.
+  -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <_UserHome Condition="'$(HOME)' != ''">$(HOME)</_UserHome>
+    <_UserHome Condition="'$(_UserHome)' == ''">$(USERPROFILE)</_UserHome>
+    <Sts2GameAssemblies Condition="'$(Sts2GameAssemblies)' == ''">$(STS2_GAME_ASSEMBLIES)</Sts2GameAssemblies>
+    <Sts2GameAssemblies Condition="'$(Sts2GameAssemblies)' == ''">$(_UserHome)/.local/share/sls2/game/v0.114.0</Sts2GameAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Modelib/Modelib.csproj">
+      <Private>false</Private>
+    </ProjectReference>
+    <Reference Include="sts2">
+      <HintPath>$(Sts2GameAssemblies)/sts2.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="GodotSharp">
+      <HintPath>$(Sts2GameAssemblies)/GodotSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <None Include="Modelib.Autoplay.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

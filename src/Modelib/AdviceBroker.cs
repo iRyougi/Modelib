@@ -45,7 +45,13 @@ internal static class AdviceBroker
             _advisorEncoder = encoder;
             _advisorVisibleState = visibleState;
             Monitor.PulseAll(Gate);
+            if (Awaiting.Count == 0) return;
         }
+        MainThreadDispatcher.EnqueueAsync(0, "advice-flush", () =>
+        {
+            FlushAwaitingOnMainThread();
+            return Task.FromResult(true);
+        }, isMutating: false);
     }
 
     public static void Unregister(long connId)
@@ -73,9 +79,46 @@ internal static class AdviceBroker
         lock (Gate) { encoder = _advisorEncoder; visibleState = _advisorVisibleState; }
         if (encoder == null)
         {
-            Deliver(onAnswer, Error(id, "no_advisor"));
+            // No advisor connected: start an enabled model package that advises, and answer once it has connected.
+            string? why = ModelPackages.EnsureRole("advise", null);
+            if (why != null)
+            {
+                Deliver(onAnswer, Error(id, "no_advisor: " + why));
+                return;
+            }
+            lock (Gate) Awaiting.Add((id, onAnswer, Clock.ElapsedMilliseconds + Math.Max(100, timeoutMs) + AdvisorStartGraceMs));
             return;
         }
+        BuildAndQueue(id, onAnswer, timeoutMs, encoder, visibleState);
+    }
+
+    /// <summary>Extra time an advice request may wait while the advisor's program starts (loading a network takes seconds).</summary>
+    private const long AdvisorStartGraceMs = 60_000;
+
+    private static readonly List<(string Id, Action<string> OnAnswer, long DeadlineMs)> Awaiting = new();
+
+    /// <summary>Main thread, once an advisor has said hello: frames for the requests that waited for it.</summary>
+    private static void FlushAwaitingOnMainThread()
+    {
+        List<(string Id, Action<string> OnAnswer, long DeadlineMs)> pending;
+        IObservationEncoder? encoder;
+        bool visibleState;
+        lock (Gate)
+        {
+            pending = Awaiting.ToList();
+            Awaiting.Clear();
+            encoder = _advisorEncoder;
+            visibleState = _advisorVisibleState;
+        }
+        foreach (var (id, onAnswer, deadline) in pending)
+        {
+            if (encoder == null) { Deliver(onAnswer, Error(id, "advisor_disconnected")); continue; }
+            BuildAndQueue(id, onAnswer, (int)Math.Max(100, deadline - Clock.ElapsedMilliseconds), encoder, visibleState);
+        }
+    }
+
+    private static void BuildAndQueue(string id, Action<string> onAnswer, int timeoutMs, IObservationEncoder encoder, bool visibleState)
+    {
         var (error, frame, candidates) = LiveRunController.BuildAdviceFrame(encoder, visibleState, id);
         if (error != null)
         {
@@ -165,10 +208,21 @@ internal static class AdviceBroker
     {
         List<Request>? expired = null;
         long now = Clock.ElapsedMilliseconds;
+        List<(string Id, Action<string> OnAnswer, long DeadlineMs)>? lapsed = null;
         lock (Gate)
         {
+            if (Awaiting.Count > 0)
+            {
+                lapsed = Awaiting.Where(a => a.DeadlineMs <= now).ToList();
+                Awaiting.RemoveAll(a => a.DeadlineMs <= now);
+            }
             foreach (var r in Queued.Concat(Sent.Values))
                 if (r.DeadlineMs <= now) (expired ??= new()).Add(r);
+        }
+        if (lapsed != null)
+            foreach (var a in lapsed) Deliver(a.OnAnswer, Error(a.Id, "timeout: advisor did not connect"));
+        lock (Gate)
+        {
             if (expired == null) return;
             var keep = Queued.Where(r => r.DeadlineMs > now).ToList();
             Queued.Clear();

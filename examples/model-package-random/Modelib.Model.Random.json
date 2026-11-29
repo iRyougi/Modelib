@@ -18,11 +18,13 @@
     "id": "random",
     "name": "Random agent",
     "version": "0.1.0",
-    "role": "play",
     "command": [
       "python",
       "random_model.py"
     ],
-    "description": "Template: attaches to the run you start and plays it with random choices. Real packages ship a self-contained program instead of relying on python on PATH."
+    "description": "Template: plays the runs you ask it to play (ModelibApi.RequestPlay, e.g. the Modelib.Autoplay mod) with random choices. Real packages ship a self-contained program instead of relying on python on PATH.",
+    "roles": [
+      "play"
+    ]
   }
 }

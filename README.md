@@ -12,7 +12,7 @@ Modelib 是《杀戮尖塔2》（Slay the Spire 2）的一个 mod，用来把各
 
 ## 现状
 
-- 游戏版本：v0.114.0（public-beta）。桥版本 0.5.0，协议 `modelib/1`，候选描述符 v1，可见局面 `visible_state/1`，C# 接口 `ModelibApi` 0.1.0（预览）。
+- 游戏版本：v0.114.0（public-beta）。桥版本 0.6.0，协议 `modelib/1`，候选描述符 v1，可见局面 `visible_state/1`，C# 接口 `ModelibApi` 0.2.0（预览）。
 - 平台：Windows 10/11 x64、macOS（Apple Silicon 与 Intel）。
 - 角色：六个角色都能开局（`DEFECT`、`REGENT`、`SILENT`、`FOOL`、`IRONCLAD`、`NECROBINDER`），只支持单人标准模式整局。
 - 验证：AlphaDefect 格式 19–29 在真实客户端里与 AlphaDefect 的 headless 参照引擎逐帧对拍过，帧逐字节一致（19、20、23、27、28 用公开权重跑整局，其余格式用随机动作跑）。
@@ -91,6 +91,10 @@ $env:MODELIB_AD_CATALOG_DIR = (Resolve-Path alphadefect-public\game-v0.114.0\eng
 
 macOS：`git clone https://github.com/hmty-CHEN/AlphaDefect-Public.git && git -C AlphaDefect-Public checkout f77831b`，再把 `MODELIB_AD_CATALOG_DIR` 指到 `AlphaDefect-Public/game-v0.114.0/engine/catalog`。从 Steam 启动游戏时设不了环境变量，改写配置文件 `%APPDATA%\Modelib\config.json`：`{"catalog_dir": "D:/alphadefect-public/game-v0.114.0/engine/catalog"}`。
 
+### 让模型帮你打：模型包 + Modelib Autoplay
+
+装三个 mod：Modelib、一个模型包（模型做成的 mod）、[`autoplay/`](autoplay) 里的 **Modelib Autoplay**。进游戏开局后按 **F8**，模型接管这一局；再按 F8 收回控制。只装模型包不装 Autoplay 时，模型不会自己开始打，只在有提示类 mod 要建议时才启动。做模型包见 [`docs/INTEGRATION.md`](docs/INTEGRATION.md) §9。
+
 ## 环境变量
 
 | 变量 | 用途 | 默认 |
@@ -115,6 +119,7 @@ macOS：`git clone https://github.com/hmty-CHEN/AlphaDefect-Public.git && git -C
 | `spec/` | `visible_state/1` 的 JSON Schema 与真机样例 |
 | `python/` | `modelib_client.py`（完整客户端）、`modelib_status.py`（状态查询，启动脚本也用它） |
 | `examples/` | 随机智能体、建议者（`advise`）、模型包模板（`model-package-random`）、观测适配器插件示例 |
+| `autoplay/` | Modelib Autoplay：按 F8 让模型包接管或交还当前对局的小 mod（单独发布） |
 | `scripts/` | Windows / macOS 隔离启动脚本（`install`、`init-start-profile`、`start`、`stop`、`status`） |
 | `tests/Modelib.Tests/` | 纯函数单测（`dotnet test tests/Modelib.Tests`，不需要游戏文件） |
 | `docs/` | 接入指南、决策种类与编码期状态保护说明 |

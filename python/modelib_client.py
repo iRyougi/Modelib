@@ -21,6 +21,7 @@ import json
 import os
 import socket
 import struct
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -191,23 +192,25 @@ def run_play_loop(choose: Callable[[Frame], int], adapter: dict[str, Any] | None
                   capabilities: tuple[str, ...] = ("visible_state",), kinds: list[str] | None = None,
                   host: str | None = None, port: int | None = None, poll: float = 1.0,
                   log: Callable[[str], None] = print) -> None:
-    """Runner loop for a "play" model package: whenever the player has a run going that no model controls, attach,
-    play it with choose(frame) -> candidate index until it ends, then release. Each run (seed) is attached once, so
-    a player who takes control back keeps it until the next run. Reconnects if the game restarts. Never returns."""
+    """Runner loop for a "play" model package: when the model is asked to play the run in progress (status
+    "play_requested", set by ModelibApi.RequestPlay or the config file), attach, play it with choose(frame) ->
+    candidate index until it ends or the player takes control back, then release. Each play request is served once.
+    Reconnects if the game restarts. Never returns."""
     host, port = _endpoint(host, port)
     caps = sorted(set(capabilities) | {"attach"})
-    done: set[str] = set()
+    done: set[tuple[str, int]] = set()
     while True:
         try:
             with ModelibClient(host, port, timeout=900) as c:
                 c.hello(adapter or {"id": "none"}, caps)
                 while True:
                     st = c.status()
-                    seed = st.get("run_seed")
-                    if not st.get("has_active_run") or not seed or seed in done or st.get("has_active_session"):
+                    seed, request = st.get("run_seed"), st.get("play_request_id", 0)
+                    if (not st.get("has_active_run") or not st.get("play_requested") or not seed
+                            or (seed, request) in done or st.get("has_active_session")):
                         time.sleep(poll)
                         continue
-                    done.add(seed)
+                    done.add((seed, request))
                     log(f"attaching to run {seed}")
                     try:
                         frame = c.attach(kinds=kinds, wait_timeout_ms=600000)
@@ -223,6 +226,21 @@ def run_play_loop(choose: Callable[[Frame], int], adapter: dict[str, Any] | None
         except (OSError, ModelibError) as e:
             log(f"connection lost ({e}); retrying")
             time.sleep(3)
+
+
+def run_model(choose: Callable[[Frame], int] | None = None,
+              advise: Callable[[Frame], tuple[int | None, list[float] | None, str | None]] | None = None,
+              adapter: dict[str, Any] | None = None, capabilities: tuple[str, ...] = ("visible_state",),
+              roles: list[str] | None = None, log: Callable[[str], None] = print) -> None:
+    """Entry point for a model package runner: serves the roles Modelib asks for (MODELIB_MODEL_ROLES, e.g.
+    "play,advise") in one process, advise on a background thread and play on this one. Never returns."""
+    roles = roles or [r for r in os.environ.get("MODELIB_MODEL_ROLES", "play").split(",") if r]
+    if "advise" in roles and advise is not None:
+        threading.Thread(target=run_advise_loop, args=(advise,),
+                         kwargs={"adapter": adapter, "capabilities": capabilities, "log": log}, daemon=True).start()
+    if "play" in roles and choose is not None:
+        run_play_loop(choose, adapter=adapter, capabilities=capabilities, log=log)
+    threading.Event().wait()
 
 
 def run_advise_loop(advise: Callable[[Frame], tuple[int | None, list[float] | None, str | None]],
