@@ -159,14 +159,16 @@ Modelib 协议 `modelib/1` 在同一主版本内保持向后兼容（只增不�
 2. **用户纯权重目录与窗口拖拽导入**（`%APPDATA%\Modelib\models\<id>\`，macOS/Linux 在 `~/.config/Modelib/`）：**仅接受纯数据权重包**（只含 `model.json` + `.pt`/`.onnx`/`.safetensors` 等数据文件，严禁包含 `.exe`/`.dll`/脚本或 `"command"` 配置）。安装 `Modelib.Autoplay` 后，玩家把 `.modelpack` / `.zip` 拖进游戏窗口即可在后台异步校验解压并热生效，无需重启游戏，并优先覆盖同 `id` 的创意工坊旧版。
 
 **共享 Runtime + 模型包发布流程（推荐，免手打 PyInstaller）**：
-- **通用轻量运行环境 `Modelib.Runtime.Onnx`**（工坊 ID `3848566167`，内置 Python 3.12 + NumPy + ONNX Runtime）：适合任何使用 `visible_state/1` 自行编码的模型（ONNX 神经网络、启发式或搜索智能体）。直接运行公开仓自带工具即可完成初始化、免开游戏真机样本自检、生成工坊文件夹与上传：
+- **通用轻量运行环境 `Modelib.Runtime.Onnx`**（工坊 ID `3848566167`）：内置 **完整 Python 3.12 标准库**（`heapq`、`dataclasses`、`bisect`、`statistics`、`csv`、`sqlite3`、`gzip`、`decimal`、`fractions` 等均可直接 `import`）+ `numpy` + `onnxruntime` + `modelib_client`。
+- **跨平台 `commands` 规范**：共享 Runtime 与独立模型包支持按平台声明 `"commands": {"windows": ["runner/windows/…"], "macos": ["runner/macos/…"]}`（单平台旧写法 `"command"` 仍兼容；`build_onnx_runtime.py --merge` 可将 Windows 与 macOS 构建合并到同一工坊物品中，非 Windows 平台启动前自动补齐可执行权限）。
+- **一键打包、离线自检与上传**（`python/modelib_pack.py` 仅依赖标准库，未装 `numpy`/`onnxruntime` 的机器也能完成清单校验与打包）：
   ```bash
   python python/modelib_pack.py init ./my-agent --id my-agent --name "My Agent" --character SILENT
   python python/modelib_pack.py validate ./my-agent
   python python/modelib_pack.py build ./my-agent --out ./dist
   python python/modelib_pack.py upload ./dist/my-agent-0.1.0 --user <steam用户名> --steamcmd <steamcmd路径>
   ```
-  上传后在 Steam 工坊页面右侧「添加/编辑必需物品」中勾上 `Modelib`（`3848138220`）与对应的 Runtime（`3848566167` 或 AlphaDefect Runtime `3848566270`），玩家订阅模型时 Steam 会自动提示一并订阅；若玩家漏订，`Modelib.Autoplay` 的 `F9` 面板也提供一键打开工坊订阅页按钮。
+- **为什么模型包 `dependencies` 只写 `Modelib`**：游戏的 `ModManager` 会跳过缺少 `dependencies` 的 mod；模型包只在 `dependencies` 写 `Modelib`、用 `runtime_workshop_id` 关联运行环境，并在 Steam 创意工坊页面设置「必需物品（Required Items）」。这样即便玩家漏订了 Runtime，游戏仍会加载模型包并在 `Modelib.Autoplay` 的 `F9` 面板显示一键前往工坊订阅按钮。
 - **AlphaDefect 纯权重包**：使用 `runtime: "alphadefect-torch"`（工坊 ID `3848566270`）+ `weights: "model.pt"`。
 
 **装上并启用只表示"有这个模型可用"，它不会自己开始打**：

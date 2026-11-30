@@ -23,7 +23,7 @@ namespace Modelib;
 /// </summary>
 internal static class BridgeServer
 {
-    public const string BridgeVersion = "0.9.0";
+    public const string BridgeVersion = "0.9.1";
     public const string ExpectedGameVersion = "v0.114.0";
     public const string ReferenceEngineCommit = "f77831b";
 

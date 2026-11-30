@@ -380,7 +380,7 @@ internal static class ModelPackages
             return $"模型包 {id} 不适用于角色 {character}（适用：{string.Join("、", pkg.Characters!)}）";
 
         ModelPackValidator.RuntimeManifest? runtime = null;
-        if (pkg.Command == null)
+        if (pkg.Command == null && pkg.Commands == null)
         {
             runtime = Runtimes().FirstOrDefault(r => string.Equals(r.Id, pkg.RuntimeId, StringComparison.Ordinal));
             if (runtime == null)
@@ -436,11 +436,26 @@ internal static class ModelPackages
                 catch (Exception ex) { return $"模型包 {id} catalog 路径非法：{ex.Message}"; }
             }
 
-            string[] cmdTemplate = runtime != null ? runtime.Command : pkg.Command!;
+            string platform = ModelPackValidator.CurrentPlatformKey();
+            string[] cmdTemplate;
+            try
+            {
+                cmdTemplate = runtime != null
+                    ? ModelPackValidator.ResolveCommandForPlatform(runtime.Commands, runtime.Command, platform, $"运行环境 {runtime.Id}")
+                    : ModelPackValidator.ResolveCommandForPlatform(pkg.Commands, pkg.Command, platform, $"模型包 {pkg.Id}");
+            }
+            catch (Exception ex)
+            {
+                return ex.Message;
+            }
             string baseDir = runtime != null ? runtime.Dir : pkg.Dir;
             string program = cmdTemplate[0];
             string local = Path.GetFullPath(Path.Combine(baseDir, program));
-            if (File.Exists(local)) program = local;
+            if (File.Exists(local))
+            {
+                program = local;
+                EnsureUnixExecutable(local);
+            }
 
             if (TestSpeed.Competition)
             {
@@ -552,6 +567,18 @@ internal static class ModelPackages
         if (detachOldAdvisor)
             AdviceBroker.DetachAdvisorForSwitch();
         return null;
+    }
+
+    private static void EnsureUnixExecutable(string filePath)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        try
+        {
+            var mode = File.GetUnixFileMode(filePath);
+            if ((mode & UnixFileMode.UserExecute) == 0)
+                File.SetUnixFileMode(filePath, mode | UnixFileMode.UserExecute);
+        }
+        catch (Exception) { }  // fail-open: read-only filesystem or unsupported attribute; Process.Start will report if unexecutable
     }
 
     private static string Sha256File(string path)

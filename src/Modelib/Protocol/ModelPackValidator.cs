@@ -27,13 +27,13 @@ public static class ModelPackValidator
     };
 
     public sealed record RuntimeManifest(
-        string Id, string Name, string Version, string[] Command, string? Description, string Dir, string Source,
-        string? WorkshopId = null);
+        string Id, string Name, string Version, string[]? Command, string? Description, string Dir, string Source,
+        string? WorkshopId = null, IReadOnlyDictionary<string, string[]>? Commands = null);
 
     public sealed record PackageManifest(
         string Id, string Name, string Version, string[] Roles, string[]? Command, string? RuntimeId, string? Weights,
         string[]? Characters, string? Description, string Dir, string? Catalog, string? MetaJson, string Source,
-        string? Entry = null, string? RuntimeWorkshopId = null)
+        string? Entry = null, string? RuntimeWorkshopId = null, IReadOnlyDictionary<string, string[]>? Commands = null)
     {
         public bool Fits(string? character) =>
             character == null || Characters is not { Length: > 0 } c || c.Contains(character, StringComparer.OrdinalIgnoreCase);
@@ -79,6 +79,48 @@ public static class ModelPackValidator
         return AllowedUserPackExtensions.Contains(ext);
     }
 
+    private static readonly IReadOnlySet<string> KnownPlatforms = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "windows", "macos", "linux",
+    };
+
+    public static string CurrentPlatformKey() =>
+        OperatingSystem.IsWindows() ? "windows"
+        : OperatingSystem.IsMacOS() ? "macos"
+        : "linux";
+
+    public static IReadOnlyDictionary<string, string[]>? ParsePlatformCommands(JsonElement r)
+    {
+        if (!r.TryGetProperty("commands", out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        if (v.ValueKind != JsonValueKind.Object) throw new ArgumentException("commands 必须是按平台键（windows / macos / linux）映射的对象。");
+        var map = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (var p in v.EnumerateObject())
+        {
+            if (!KnownPlatforms.Contains(p.Name))
+                throw new ArgumentException($"commands 平台名未知 \"{p.Name}\"（允许：windows、macos、linux）。");
+            if (p.Value.ValueKind != JsonValueKind.Array)
+                throw new ArgumentException($"commands.{p.Name} 必须是非空字符串数组。");
+            var arr = p.Value.EnumerateArray().Select(e => e.GetString() ?? throw new ArgumentException($"commands.{p.Name} 只能包含字符串")).ToArray();
+            if (arr.Length == 0 || string.IsNullOrWhiteSpace(arr[0]))
+                throw new ArgumentException($"commands.{p.Name} 不能为空。");
+            map[p.Name] = arr;
+        }
+        return map.Count == 0 ? null : map;
+    }
+
+    public static string[] ResolveCommandForPlatform(
+        IReadOnlyDictionary<string, string[]>? platformCommands, string[]? fallbackCommand, string platform, string ownerLabel)
+    {
+        if (platformCommands is { Count: > 0 })
+        {
+            if (platformCommands.TryGetValue(platform, out var cmd)) return cmd;
+            if (fallbackCommand is { Length: > 0 }) return fallbackCommand;
+            throw new PlatformNotSupportedException($"{ownerLabel} 未提供 {platform} 平台的可执行程序（仅含：{string.Join("、", platformCommands.Keys)}）。");
+        }
+        if (fallbackCommand is { Length: > 0 }) return fallbackCommand;
+        throw new ArgumentException($"{ownerLabel} 缺少可执行命令配置。");
+    }
+
     public static RuntimeManifest ParseRuntime(JsonElement r, string dir, string source)
     {
         if (!string.Equals(source, "mod", StringComparison.Ordinal))
@@ -86,9 +128,13 @@ public static class ModelPackValidator
         if (r.ValueKind != JsonValueKind.Object)
             throw new ArgumentException($"{RuntimeManifestKey} 必须是对象");
 
-        string[] command = Arr(r, "command") is { Length: > 0 } c ? c : throw new ArgumentException("command 必须是非空数组");
-        return new RuntimeManifest(Str(r, "id"), Str(r, "name"), Str(r, "version"), command, Opt(r, "description"), dir, source,
-            ParseWorkshopId(r, "workshop_id"));
+        string[]? command = Arr(r, "command");
+        var commands = ParsePlatformCommands(r);
+        if ((command == null || command.Length == 0) && commands == null)
+            throw new ArgumentException("必须提供非空 command 或 commands（按平台）字段");
+        return new RuntimeManifest(Str(r, "id"), Str(r, "name"), Str(r, "version"),
+            command is { Length: > 0 } ? command : null, Opt(r, "description"), dir, source,
+            ParseWorkshopId(r, "workshop_id"), commands);
     }
 
     public static PackageManifest ParsePackage(JsonElement r, string dir, string source)
@@ -100,12 +146,14 @@ public static class ModelPackValidator
         if (roles.Length == 0 || roles.Any(x => x is not ("play" or "advise")))
             throw new ArgumentException($"roles 只能包含 play、advise，收到 {string.Join(",", roles)}");
 
-        bool hasCommandProp = r.TryGetProperty("command", out var cmdProp) && cmdProp.ValueKind != JsonValueKind.Null;
+        bool hasCommandProp = (r.TryGetProperty("command", out var cmdProp) && cmdProp.ValueKind != JsonValueKind.Null)
+                              || (r.TryGetProperty("commands", out var cmdsProp) && cmdsProp.ValueKind != JsonValueKind.Null);
         bool hasEntryProp = r.TryGetProperty("entry", out var entryProp) && entryProp.ValueKind != JsonValueKind.Null;
         if (string.Equals(source, "user", StringComparison.Ordinal) && (hasCommandProp || hasEntryProp))
-            throw new ArgumentException("用户目录与导入的模型包只允许纯权重数据（runtime + weights），禁止包含 command 或 entry 脚本配置。");
+            throw new ArgumentException("用户目录与导入的模型包只允许纯权重数据（runtime + weights），禁止包含 command / commands 或 entry 脚本配置。");
 
         string[]? command = Arr(r, "command");
+        var commands = ParsePlatformCommands(r);
         string? runtimeId = Opt(r, "runtime");
         string? weights = Opt(r, "weights");
         string? entry = Opt(r, "entry");
@@ -119,8 +167,8 @@ public static class ModelPackValidator
         }
         else
         {
-            if ((command == null || command.Length == 0) && string.IsNullOrWhiteSpace(runtimeId))
-                throw new ArgumentException("必须提供非空 command 或 runtime 字段");
+            if ((command == null || command.Length == 0) && commands == null && string.IsNullOrWhiteSpace(runtimeId))
+                throw new ArgumentException("必须提供非空 command / commands 或 runtime 字段");
             if (!string.IsNullOrWhiteSpace(runtimeId) && string.IsNullOrWhiteSpace(weights) && string.IsNullOrWhiteSpace(entry))
                 throw new ArgumentException("使用共享 runtime 的模型包至少需要提供 weights 或 entry 中的一项。");
         }
@@ -137,7 +185,7 @@ public static class ModelPackValidator
             Str(r, "id"), Str(r, "name"), Str(r, "version"), roles.Distinct().ToArray(),
             command is { Length: > 0 } ? command : null, runtimeId, weights,
             Arr(r, "characters"), Opt(r, "description"), dir, catalog, metaJson, source,
-            entry, runtimeWorkshopId);
+            entry, runtimeWorkshopId, commands);
     }
 
     /// <summary>

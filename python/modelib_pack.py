@@ -2,8 +2,8 @@
 """Standalone Modelib packaging, offline validation, and Steam Workshop upload CLI (standard library only).
 
 Commands:
-  python python/modelib_pack.py init <dir> --id my-agent --name "My Agent" [--character SILENT]
-  python python/modelib_pack.py validate <dir>
+  python python/modelib_pack.py init <dir> --id my-agent --name "My Agent" [--runtime modelib-onnx|alphadefect-torch]
+  python python/modelib_pack.py validate <dir> [--require-dry-run]
   python python/modelib_pack.py build <dir> --out <dist_dir> [--workshop-id 0]
   python python/modelib_pack.py upload <staged_workshop_dir> --user <steam_login> [--steamcmd steamcmd]
 """
@@ -35,26 +35,28 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 from modelib_client import Frame  # noqa: E402
 
-# Minimal valid 64x64 dark slate PNG placeholder if the author has not added preview.png yet.
 _DEFAULT_PNG_B64 = (
     "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAQklEQVR4nO3PQREAAAgDoC2G/Yt6"
     "g4RPTPJM7g4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADwGQMlAAH7p9nOAAAA"
     "AElFTkSuQmCC"
 )
 
-AGENT_TEMPLATE = '''"""Modelib agent entry script (runs on Modelib.Runtime.Onnx: Python + NumPy + ONNX Runtime).
+AGENT_TEMPLATE = '''"""Modelib agent entry script (runs on Modelib.Runtime.Onnx).
 
-- ``init(weights, session, model_dir)`` is called once on startup. If ``weights`` is an ``.onnx`` file,
-  ``session`` is a ready-to-use ``onnxruntime.InferenceSession``.
-- ``choose(frame) -> int`` returns the chosen index in ``frame.candidates`` when playing (F8).
-- ``advise(frame) -> tuple`` answers advice requests: ``(choice_idx, scores, note, values[, candidate_values[, meta]])``.
+Pre-installed in Modelib.Runtime.Onnx:
+  - Complete Python 3.12 standard library (heapq, dataclasses, bisect, statistics, json, math, random, ...)
+  - numpy (import numpy as np)
+  - onnxruntime (session is passed automatically to init() when weights is a .onnx file)
+
+Functions:
+  - init(weights, session, model_dir): optional startup hook.
+  - choose(frame) -> int: returns the chosen index in frame.candidates when playing (F8).
+  - advise(frame) -> tuple: returns (choice_idx, scores, note, values[, candidate_values[, meta]]).
 """
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
-
-import numpy as np
 
 ORT_SESSION = None
 
@@ -64,30 +66,22 @@ def init(weights: Path | None = None, session: Any = None, model_dir: Path | Non
     ORT_SESSION = session
 
 
-def _score_candidates(frame) -> np.ndarray:
-    """Replace with your feature encoder + ORT_SESSION.run(...) inference."""
-    state = frame.state or {}
+def _score_candidates(frame) -> list[float]:
+    """Replace with your feature encoder (numpy) + ORT_SESSION.run(...) inference."""
     cands = frame.candidates
-    scores = np.zeros(len(cands), dtype=np.float32)
-    for i, c in enumerate(cands):
-        # Example heuristic placeholder: prefer playing cards before ending the turn.
-        if c["kind"] == "EndTurn":
-            scores[i] = -0.1
-        else:
-            scores[i] = 0.5
-    return scores
+    return [-0.1 if c["kind"] == "EndTurn" else 0.5 for c in cands]
 
 
 def choose(frame) -> int:
     scores = _score_candidates(frame)
-    return int(scores.argmax())
+    return max(range(len(scores)), key=scores.__getitem__)
 
 
 def advise(frame):
     scores = _score_candidates(frame)
-    best = int(scores.argmax())
+    best = max(range(len(scores)), key=scores.__getitem__)
     values = {"fight_win": 0.5} if (frame.state or {}).get("combat") is not None else {"run_win": 0.5}
-    return best, [float(x) for x in scores], "template policy", values
+    return best, scores, "template policy", values
 '''
 
 
@@ -131,13 +125,12 @@ def cmd_init(args: argparse.Namespace) -> int:
 
     mod_id = _mod_pascal_id(args.id)
     chars = [c.strip().upper() for c in (args.character or "").split(",") if c.strip()]
-    deps = [{"id": "Modelib", "min_version": "0.9.0"}]
-    if args.runtime == "modelib-onnx":
-        deps.append({"id": "Modelib.Runtime.Onnx", "min_version": "1.0.0"})
-    elif args.runtime == "alphadefect-torch":
-        deps.append({"id": "Modelib.Runtime.AlphaDefect", "min_version": "1.0.0"})
-
+    # IMPORTANT: Only list Modelib in the game mod manifest's "dependencies"! Listing Modelib.Runtime.* here would
+    # cause the game's ModManager to skip loading the model mod when the runtime is missing, hiding the in-game F9
+    # "Missing runtime -> Open Workshop to Subscribe" prompt. Declare Runtime as a Steam Workshop Required Item instead.
+    deps = [{"id": "Modelib", "min_version": "0.9.1"}]
     ws_id = args.runtime_workshop_id or KNOWN_RUNTIME_WORKSHOP_IDS.get(args.runtime)
+
     model_spec: dict[str, Any] = {
         "id": args.id,
         "name": args.name,
@@ -154,7 +147,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         "id": mod_id,
         "name": f"Modelib model: {args.name}",
         "author": args.author,
-        "description": f"{args.name}: AI model for Modelib (press F8 with Modelib Autoplay).",
+        "description": f"{args.name}: AI model for Modelib (press F8 to play, F9 to select models in Modelib Autoplay).",
         "version": args.version,
         "has_pck": False,
         "has_dll": False,
@@ -170,12 +163,21 @@ def cmd_init(args: argparse.Namespace) -> int:
     return 0
 
 
-def validate_package(pkg_dir: Path) -> list[str]:
+def validate_package(pkg_dir: Path, *, require_dry_run: bool = False) -> list[str]:
     errors: list[str] = []
     try:
         mf_path, top, m = _find_manifest(pkg_dir)
     except Exception as exc:
         return [str(exc)]
+
+    # Warn if someone put Modelib.Runtime.* in game mod dependencies
+    for dep in top.get("dependencies") or []:
+        if isinstance(dep, dict) and str(dep.get("id", "")).startswith("Modelib.Runtime."):
+            errors.append(
+                f"{mf_path.name}: remove '{dep['id']}' from 'dependencies' (keep only 'Modelib' so the game still loads "
+                "this mod and shows the F9 Workshop subscribe button when the runtime is missing; link the runtime via "
+                "'runtime_workshop_id' and Steam Workshop Required Items instead)."
+            )
 
     for req_str in ("id", "name", "version"):
         if not isinstance(m.get(req_str), str) or not m[req_str].strip():
@@ -187,11 +189,12 @@ def validate_package(pkg_dir: Path) -> list[str]:
         roles = []
 
     cmd = m.get("command")
+    cmds = m.get("commands")
     rt = m.get("runtime")
     weights = m.get("weights")
     entry = m.get("entry")
-    if not cmd and not rt:
-        errors.append(f"{mf_path.name}: must declare either 'runtime' or 'command'")
+    if not cmd and not cmds and not rt:
+        errors.append(f"{mf_path.name}: must declare 'runtime', 'commands', or 'command'")
     if rt and not weights and not entry:
         errors.append(f"{mf_path.name}: runtime-based package must specify 'weights' and/or 'entry'")
 
@@ -217,7 +220,6 @@ def validate_package(pkg_dir: Path) -> list[str]:
     if errors:
         return errors
 
-    # Dry-run entry script against real visible_state/1 live samples!
     if entry_path is not None and entry_path.suffix.lower() == ".py" and SAMPLES_PATH.is_file():
         samples = json.loads(SAMPLES_PATH.read_text(encoding="utf-8"))
         session = None
@@ -226,7 +228,13 @@ def validate_package(pkg_dir: Path) -> list[str]:
                 import onnxruntime as ort  # type: ignore
                 session = ort.InferenceSession(str(weights_path), providers=["CPUExecutionProvider"])
             except ImportError:
-                print("[validate] note: onnxruntime not installed in current Python; passing session=None for dry-run")
+                msg = ("current Python does not have 'onnxruntime' installed "
+                       "(run 'pip install numpy onnxruntime' to dry-run ONNX inference locally)")
+                if require_dry_run:
+                    errors.append(msg)
+                    return errors
+                print(f"[validate] note: {msg}; skipping local dry-run.")
+                return errors
             except Exception as exc:
                 errors.append(f"ONNX model failed to load ({weights_path.name}): {exc}")
                 return errors
@@ -280,7 +288,17 @@ def validate_package(pkg_dir: Path) -> list[str]:
                                 if vk in ("run_win", "fight_win") and not (0.0 <= float(vv) <= 1.0):
                                     errors.append(f"advise() values.{vk}={vv} must be in [0, 1]")
                         if len(rest) > 2 and rest[2] is not None:
-                            json.dumps(rest[2])  # verify meta is JSON-serializable
+                            json.dumps(rest[2])
+        except ModuleNotFoundError as exc:
+            if exc.name in ("numpy", "onnxruntime") and not require_dry_run:
+                print(f"[validate] note: local Python does not have '{exc.name}' installed "
+                      f"(it IS pre-installed inside Modelib.Runtime.Onnx; run 'pip install numpy onnxruntime' "
+                      "if you want local dry-run execution). Manifest and path checks passed.")
+            else:
+                errors.append(
+                    f"{entry_path.name} imports unavailable module '{exc.name}' "
+                    "(Modelib.Runtime.Onnx provides Python 3.12 stdlib + numpy + onnxruntime; bundle any custom .py helper inside your mod folder)."
+                )
         except Exception as exc:
             errors.append(f"dry-run of {entry_path.name} failed: {exc}")
 
@@ -289,11 +307,11 @@ def validate_package(pkg_dir: Path) -> list[str]:
 
 def cmd_validate(args: argparse.Namespace) -> int:
     pkg_dir = Path(args.dir).resolve()
-    errs = validate_package(pkg_dir)
+    errs = validate_package(pkg_dir, require_dry_run=args.require_dry_run)
     if errs:
         print("VALIDATION FAILED:\n  - " + "\n  - ".join(errs), file=sys.stderr)
         return 1
-    print(f"OK: {pkg_dir} passed manifest, path containment, and visible_state dry-run checks.")
+    print(f"OK: {pkg_dir} passed validation.")
     return 0
 
 
@@ -322,13 +340,9 @@ def cmd_build(args: argparse.Namespace) -> int:
         else:
             shutil.copy2(item, dest)
 
-    # If source only had model.json, generate a proper game mod manifest so Steam Workshop / ModManager loads it.
     if "modelib_model" not in top:
-        deps = [{"id": "Modelib", "min_version": "0.9.0"}]
-        if m.get("runtime") == "modelib-onnx":
-            deps.append({"id": "Modelib.Runtime.Onnx", "min_version": "1.0.0"})
-        elif m.get("runtime") == "alphadefect-torch":
-            deps.append({"id": "Modelib.Runtime.AlphaDefect", "min_version": "1.0.0"})
+        if m.get("runtime") and not m.get("runtime_workshop_id") and m["runtime"] in KNOWN_RUNTIME_WORKSHOP_IDS:
+            m = {**m, "runtime_workshop_id": KNOWN_RUNTIME_WORKSHOP_IDS[m["runtime"]]}
         mod_manifest = {
             "id": mod_id,
             "name": f"Modelib model: {m['name']}",
@@ -337,7 +351,7 @@ def cmd_build(args: argparse.Namespace) -> int:
             "version": m["version"],
             "has_pck": False,
             "has_dll": False,
-            "dependencies": deps,
+            "dependencies": [{"id": "Modelib", "min_version": "0.9.1"}],
             "affects_gameplay": False,
             "min_game_version": "0.114.0",
             "modelib_model": m,
@@ -356,13 +370,14 @@ def cmd_build(args: argparse.Namespace) -> int:
     preview_escaped = str(preview.resolve()).replace("\\", "\\\\")
     title = f"Modelib Model: {m['name']}"
     desc = m.get("description") or f"{m['name']} AI model for Slay the Spire 2 (built on Modelib)."
+    vis_line = '\t"visibility"\t\t"0"\n' if str(args.workshop_id) == "0" else ""
     vdf = (
         '"workshopitem"\n{\n'
         f'\t"appid"\t\t"{STS2_APP_ID}"\n'
         f'\t"publishedfileid"\t\t"{args.workshop_id}"\n'
         f'\t"contentfolder"\t\t"{content_escaped}"\n'
         f'\t"previewfile"\t\t"{preview_escaped}"\n'
-        '\t"visibility"\t\t"0"\n'
+        f'{vis_line}'
         f'\t"title"\t\t"{title}"\n'
         f'\t"description"\t\t"{desc}"\n'
         f'\t"changenote"\t\t"Version {m["version"]}"\n'
@@ -371,8 +386,7 @@ def cmd_build(args: argparse.Namespace) -> int:
     vdf_path = out_root / "workshop.vdf"
     vdf_path.write_text(vdf, encoding="utf-8", newline="\n")
 
-    # Also build a pure .modelpack zip if the package is pure-data (no command, no entry) for local drag-and-drop debug.
-    if m.get("runtime") and m.get("weights") and not m.get("command") and not m.get("entry"):
+    if m.get("runtime") and m.get("weights") and not m.get("command") and not m.get("commands") and not m.get("entry"):
         pack_file = out_root / f"{m['id']}-{m['version']}.modelpack"
         with zipfile.ZipFile(pack_file, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("model.json", json.dumps(m, indent=2, ensure_ascii=False) + "\n")
@@ -394,7 +408,7 @@ def cmd_upload(args: argparse.Namespace) -> int:
     res = subprocess.run(cmd)
     if res.returncode == 0:
         print("\nUpload finished! Tip: on your Steam Workshop item page -> 'Add/Edit Required Items', "
-              "add Modelib (and your Runtime mod if applicable) so subscribers get prompted automatically.")
+              "add Modelib (3848138220) and your Runtime mod (3848566167 or 3848566270) so subscribers get prompted automatically.")
     return res.returncode
 
 
@@ -416,6 +430,7 @@ def main() -> int:
 
     p_val = sub.add_parser("validate", help="validate manifest, paths, and dry-run against live visible_state samples")
     p_val.add_argument("dir")
+    p_val.add_argument("--require-dry-run", action="store_true", help="fail if numpy/onnxruntime is missing locally")
     p_val.set_defaults(fn=cmd_validate)
 
     p_bld = sub.add_parser("build", help="assemble Workshop mod folder + workshop.vdf (+ .modelpack if pure weights)")

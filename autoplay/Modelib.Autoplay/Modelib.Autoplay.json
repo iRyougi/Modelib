@@ -3,10 +3,10 @@
   "name": "Modelib Autoplay",
   "author": "Modelib",
   "description": "Press F8 to let an installed Modelib model package play your run; press F9 to open the model & scope selector panel.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "has_pck": false,
   "has_dll": true,
-  "dependencies": [{ "id": "Modelib", "min_version": "0.9.0" }],
+  "dependencies": [{ "id": "Modelib", "min_version": "0.9.1" }],
   "affects_gameplay": false,
   "min_game_version": "0.114.0"
 }

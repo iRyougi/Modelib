@@ -130,5 +130,14 @@ public sealed class ModelPackValidatorTests : IDisposable
         using var rtDoc = JsonDocument.Parse("""{"id":"rt","name":"rt","version":"1","command":["r.exe"]}""");
         Assert.Throws<ArgumentException>(() => ModelPackValidator.ParseRuntime(rtDoc.RootElement, _tempRoot, "user"));
         Assert.Equal("rt", ModelPackValidator.ParseRuntime(rtDoc.RootElement, _tempRoot, "mod").Id);
+
+        using var multiOsDoc = JsonDocument.Parse("""
+            {"id":"rt-multi","name":"Multi","version":"1",
+             "commands":{"windows":["runner/windows/r.exe"],"macos":["runner/macos/r"]}}
+            """);
+        var multi = ModelPackValidator.ParseRuntime(multiOsDoc.RootElement, _tempRoot, "mod");
+        Assert.Equal("runner/windows/r.exe", ModelPackValidator.ResolveCommandForPlatform(multi.Commands, multi.Command, "windows", "rt")[0]);
+        Assert.Equal("runner/macos/r", ModelPackValidator.ResolveCommandForPlatform(multi.Commands, multi.Command, "macos", "rt")[0]);
+        Assert.Throws<PlatformNotSupportedException>(() => ModelPackValidator.ResolveCommandForPlatform(multi.Commands, multi.Command, "linux", "rt"));
     }
 }

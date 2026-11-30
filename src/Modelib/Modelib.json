@@ -3,7 +3,7 @@
   "name": "Modelib",
   "author": "Modelib",
   "description": "Modelib: standard bridge connecting models to the live client (versioned loopback protocol for models, pluggable observations, C# API for other mods).",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "has_pck": false,
   "has_dll": true,
   "dependencies": [],
