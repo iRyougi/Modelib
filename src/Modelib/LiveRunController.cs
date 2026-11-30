@@ -797,25 +797,52 @@ internal static class LiveRunController
     }
 
     /// <summary>
+    /// Read-only snapshot of the player's current decision (main thread): same JSON header shape as a decision frame
+    /// (<c>decision</c>, <c>candidates</c>, and <c>state</c> when <paramref name="includeVisibleState"/> is true).
+    /// Returns null when no run is active, the model is in control, or the screen is between decisions.
+    /// </summary>
+    internal static string? SnapshotPlayerDecisionJson(bool includeVisibleState)
+    {
+        if (!NGame.IsMainThread())
+            throw new InvalidOperationException("SnapshotPlayerDecisionJson 必须在主线程调用。");
+        if (!RunManager.Instance.IsInProgress || RunManager.Instance.DebugOnlyGetState() == null)
+            return null;
+        if (_session != null && !WaitingForPlayer)
+            return null;
+
+        LiveHooks.EnsureInstalled();
+        var probe = ProbeReadOnly();
+        if (probe.Kind == ReadyKind.NotReady || !AdviceKinds.Contains(probe.Kind))
+            return null;
+
+        using var emptyParams = JsonDocument.Parse("{}");
+        var noneEncoder = AdapterRegistry.Get("none").Adapter.Open(emptyParams.RootElement);
+        var (_, headerBytes, _) = BuildFrameCore(
+            ReadOnlySession(), probe.Kind, probe.Detail, probe.ScreenNode, "snapshot", noneEncoder, includeVisibleState,
+            new Dictionary<string, object?>());
+        return Encoding.UTF8.GetString(headerBytes);
+    }
+
+    /// <summary>
     /// Builds an advice frame for the player's current decision with the advisor's adapter (main thread). Returns an
     /// error string instead when the model controls the run, the adapter differs from the controlling one, there is no
     /// decision yet, or the decision kind is not supported for advice in this version.
     /// </summary>
-    internal static (string? error, byte[]? payload, List<JsonElement>? candidates) BuildAdviceFrame(
+    internal static (string? error, byte[]? payload, JsonElement decision, List<JsonElement>? candidates) BuildAdviceFrame(
         IObservationEncoder advisorEncoder, bool wantState, string requestId)
     {
         if (!NGame.IsMainThread())
             throw new InvalidOperationException("BuildAdviceFrame 必须在主线程调用。");
         if (!RunManager.Instance.IsInProgress || RunManager.Instance.DebugOnlyGetState() == null)
-            return ("no_run", null, null);
+            return ("no_run", null, default, null);
         if (_session != null && !WaitingForPlayer)
-            return ("model_in_control", null, null);
+            return ("model_in_control", null, default, null);
         IObservationEncoder encoder = advisorEncoder;
         if (_session != null)
         {
             // The AlphaDefect encoder keeps per-run state in statics: during a scoped run only the controlling adapter may encode.
             if (_encoder == null || _encoder.Fingerprint != advisorEncoder.Fingerprint)
-                return ($"adapter_mismatch: 模型托管期间建议只能用控制连接的适配器（{_encoder?.Fingerprint}）", null, null);
+                return ($"adapter_mismatch: 模型托管期间建议只能用控制连接的适配器（{_encoder?.Fingerprint}）", null, default, null);
             encoder = _encoder;
         }
         else
@@ -826,16 +853,17 @@ internal static class LiveRunController
         LiveHooks.EnsureInstalled();
         var probe = ProbeReadOnly();
         if (probe.Kind == ReadyKind.NotReady)
-            return ("not_ready: " + probe.Detail, null, null);
+            return ("not_ready: " + probe.Detail, null, default, null);
         if (!AdviceKinds.Contains(probe.Kind))
-            return ("unsupported: " + probe.Kind, null, null);
+            return ("unsupported: " + probe.Kind, null, default, null);
 
         var (_, headerBytes, adapterBytes) = BuildFrameCore(
             ReadOnlySession(), probe.Kind, probe.Detail, probe.ScreenNode, "advice", encoder, wantState,
             new Dictionary<string, object?> { ["advice"] = true, ["request_id"] = requestId });
         using var doc = JsonDocument.Parse(headerBytes);
+        var decision = doc.RootElement.GetProperty("decision").Clone();
         var candidates = doc.RootElement.GetProperty("candidates").EnumerateArray().Select(e => e.Clone()).ToList();
-        return (null, ProtocolV1.FramePayload(headerBytes, adapterBytes), candidates);
+        return (null, ProtocolV1.FramePayload(headerBytes, adapterBytes), decision, candidates);
     }
 
     private static List<CardModel> CollectExtraOfferedCards(

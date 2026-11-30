@@ -65,7 +65,7 @@ python examples/random_agent.py --seed MYSEED01 --character SILENT
 
 **给建议、不执行**（hello 声明能力 `advise`）：别的 mod 通过 `ModelibApi.RequestAdvice` 问模型"这里你会怎么选"，游戏里什么都不做。模型这一侧：
 - `{"op":"advice_wait","wait_timeout_ms":30000}`：等下一个建议请求。有请求时回一帧，格式和普通帧一样，帧头多了 `advice: true` 和 `request_id`；超时回 `{"timeout": true}`，接着再等就行。
-- `{"op":"advice","request_id":"a1","choice":描述符,"scores":[…],"note":"…","values":{"fight_win":0.58}}`：回答。`choice` 必须是这一帧里的某个候选，`scores` 的长度必须等于候选数，`note` 是一段文本，`values` 是模型对当前局面的估计（名字 → 有限数字，最多 16 项，名字 1–32 个字符）；四项至少给一项，不合格会回错误。`values` 里保留两个名字：`run_win`（赢下整局的概率）和 `fight_win`（赢下当前这场战斗的概率），都必须在 0–1 之间；其他名字由模型自己定义，例如原始价值头输出 `value`。AlphaDefect 格式的模型包给 `value`（整局价值头原值，单位是训练奖励、含塑形，不是概率）和战斗中的 `fight_win`（战斗价值头换算的近似概率），不给 `run_win`。
+- `{"op":"advice","request_id":"a1","choice":描述符,"scores":[…],"note":"…","values":{"fight_win":0.58},"candidate_values":[…],"meta":{…}}`：回答。`choice` 必须是这一帧里的某个候选，`scores` 的长度必须等于候选数，`note` 是一段文本，`values` 是模型对当前局面的估计（名字 → 有限数字，最多 16 项，名字 1–32 个字符），`candidate_values` 为与候选等长的可选逐候选指标数组，`meta` 为透传给请求方 mod 的任意 JSON 对象（上限 64 KiB）；六项至少给一项，不合格会回错误。`values` 里保留两个名字：`run_win`（赢下整局的概率）和 `fight_win`（赢下当前这场战斗的概率），都必须在 0–1 之间；其他名字由模型自己定义，例如原始价值头输出 `value`。AlphaDefect 格式的模型包给 `value`（整局价值头原值，单位是训练奖励、含塑形，不是概率）和战斗中的 `fight_win`（战斗价值头换算的近似概率），不给 `run_win`。
 - 只在模型没控制对局时提供建议（玩家控制，或者只托管部分决策时轮到玩家）。模型控制部分决策期间，建议连接必须用和控制连接相同的适配器。
 - 支持的决策：`Combat`、`Map`、`CardReward`、`Rewards`、`Event`、`RestSite`、`Shop`、`Treasure`（宝箱打开之后）。其他决策（游戏的选牌弹窗、捆包、Crystal Sphere）回 `unsupported`。
 - 同一时刻只能有一个建议连接，它可以和控制连接属于同一个模型进程。最小示例见 [`examples/advisor_agent.py`](../examples/advisor_agent.py)。
@@ -144,15 +144,33 @@ Modelib 只做接口：协议、观测适配器、接管与交还。状态显示
 - 可读：`ModelibApi.Version`（C# 接口版本，语义化版本；**现在是 0.x 预览版**，1.0 之前次版本之间仍可能改动，1.0 起同一主版本内只增不改）、`Protocol`、`Mode`、`Port`、`CatalogLoaded`、`Control`（`Waiting` / `Player` / `Model`）、`CurrentDecisionJson`（模型手上还没回答的那一帧的帧头 JSON：决策、候选描述符，模型声明了 visible_state 时还有局面；没有时为 null）、`WaitingForPlayer`（模型正在等玩家处理范围外的决策）。
 - 事件：`ControlChanged`（控制方变化）、`DecisionReady`（一帧交给模型时，参数为帧头 JSON）、`DecisionTaken`（模型的选择执行之后，参数为所选候选的描述符 JSON）。都在主线程触发；订阅者抛出的异常会被记进日志，不影响模型的帧。
 - 方法：`Release()`，立刻把控制交还玩家，对局保持原样。
-- 接管：`RequestPlay()`、`CancelPlay()`、`PlayRequested`（见第 9 节）。
-- 建议：`AdvisorConnected`（是否有模型以 `advise` 能力连着）；`RequestAdvice(onAnswer, timeoutMs = 10000)`，回调在主线程收到 JSON：`{"request_id","choice","choice_index","scores","note","values"}`，出错时为 `{"request_id","error"}`，错误包括 `no_advisor`、`model_in_control`、`not_ready`、`unsupported`、`timeout`、`advisor_disconnected`；事件 `PlayerDecisionChanged`，玩家控制时，面前的决策换了就触发，参数为决策类型，没有决策时为空串，只在有订阅者时才检查。
+- 接管：`RequestPlay()`、`RequestPlay(ModelibPlayOptions)`（可指定 `ModelId`、半托管 `Kinds`、`AutoGold`、`AutoRelics`）、`CancelPlay()`、`PlayRequested`（见第 9 节）。
+- 玩家局面快照：`SnapshotPlayerDecisionJson(includeVisibleState = true)`，在玩家控制期间于主线程只读返回与帧头同构的 JSON（`decision`、`candidates`、`state`）。
+- 建议：`AdvisorConnected`（是否有模型以 `advise` 能力连着）；`RequestAdvice(onAnswer, timeoutMs = 10000[, modelId])`，回调在主线程收到 JSON：`{"request_id","decision","candidates","choice","choice_index","scores","note","values","candidate_values","meta"}`（自带当次请求的 `decision` 与 `candidates`，方便把 `scores`/`candidate_values` 精确对齐到候选），出错时为 `{"request_id","error"}`，错误包括 `no_advisor`、`model_in_control`、`not_ready`、`unsupported`、`timeout`、`advisor_disconnected`；事件 `PlayerDecisionChanged`，玩家控制时，面前的决策换了就触发，参数为决策类型，没有决策时为空串，只在有订阅者时才检查。
+- 诊断与热加载：`Models`（含 `Runtime`、`Weights`、`MetaJson`、`Source`）、`Runtimes`、`ModelProblems`、`AdapterProblems`、`BridgeFault`、`ReloadModels()`、`ImportModelPack(archivePath)`、`ModelsChanged` 事件。
 - 都在 Godot 主线程上调用。
 
 Modelib 本身不带任何界面元素。
 
-## 9. 模型包：让玩家拷进去就能用
+## 9. 模型包与共享运行环境（Runtime）：让玩家秒装即用
 
-模型包是一个普通的 mod 文件夹，玩家像装别的 mod 一样装它：拷进游戏的 `mods/`，或者从创意工坊订阅。**装上并启用只表示"有这个模型可用"，它不会自己开始打**：
+Modelib 0.8.0 起同时扫描两处位置（无需重启游戏即可通过 `ModelibApi.ReloadModels()` 或拖拽导入刷新）：
+1. **用户模型目录**（优先，覆盖同 id 的创意工坊旧版）：`%APPDATA%\Modelib\models\<id>\` 与 `%APPDATA%\Modelib\runtimes\<id>\`（macOS/Linux 在 `~/.config/Modelib/`）。玩家安装 `Modelib.Autoplay` 后，可直接把 `.modelpack` / `.zip` **拖进游戏窗口一键导入并热生效**。
+2. **游戏 Mod 目录 / 创意工坊**：普通 mod 文件夹，玩家像装别的 mod 一样装它。
+
+**推荐拆分模式（共享 Runtime + 纯权重 `.modelpack`）**：
+- **共享运行环境（安装一次）**：mod 或 `runtimes/` 目录中的清单声明 `"modelib_runtime": {"id": "alphadefect-torch", "name": "…", "version": "1.0.0", "command": ["runner/runner.exe", "--weights", "{weights}"]}`。
+- **纯权重模型包（`.modelpack` / `.zip`，仅十几~几十 MB，不含代码）**：包内只需 `model.json` + 权重文件：
+  ```json
+  {
+    "id": "my-silent-model", "name": "My Silent model", "version": "1.0.0",
+    "roles": ["play", "advise"], "runtime": "alphadefect-torch", "weights": "model.pt",
+    "characters": ["SILENT"], "description": "…", "meta": { "author": "…" }
+  }
+  ```
+  Modelib 启动共享运行时，会通过 `MODELIB_SCRIPTS_DIR` 注入随 Modelib 本体附带的最新 `modelib_client.py`，因此升级 Modelib 时无需重新打包或重下存量权重包。
+
+**装上并启用只表示"有这个模型可用"，它不会自己开始打**：
 - **给建议**：有 mod 调用 `RequestAdvice` 时自动启动。
 - **接管对局**：只在被要求时才接管，例如玩家在 `Modelib.Autoplay` 里按 F8。
 

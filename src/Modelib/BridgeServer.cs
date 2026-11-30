@@ -23,7 +23,7 @@ namespace Modelib;
 /// </summary>
 internal static class BridgeServer
 {
-    public const string BridgeVersion = "0.7.1";
+    public const string BridgeVersion = "0.8.0";
     public const string ExpectedGameVersion = "v0.114.0";
     public const string ReferenceEngineCommit = "f77831b";
 
@@ -727,9 +727,11 @@ internal static class BridgeServer
             control = ModelibApi.Control.ToString().ToLowerInvariant(),
             waiting_for_player = LiveRunController.WaitingForPlayer,
             run_seed = RunManager.Instance.DebugOnlyGetState()?.Rng.StringSeed,
-            models = ModelPackages.List().Select(m => new { id = m.Id, roles = m.Roles, running = m.Running }).ToArray(),
+            models = ModelPackages.List().Select(m => new { id = m.Id, roles = m.Roles, running = m.Running, runtime = m.Runtime, source = m.Source }).ToArray(),
+            runtimes = ModelPackages.ListRuntimes().Select(r => new { id = r.Id, version = r.Version, source = r.Source }).ToArray(),
             play_requested = ModelPackages.PlayRequested,
             play_request_id = ModelPackages.PlayRequestId,
+            play_request_options = ModelPackages.PlayRequestOptionsPayload,
             model_problems = ModelPackages.LoadProblems,
             catalog_loaded = LiveHooks.CatalogLoaded,
             catalog_problem = LiveHooks.CatalogProblem,

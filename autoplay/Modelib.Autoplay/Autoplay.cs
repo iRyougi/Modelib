@@ -23,8 +23,23 @@ public static class Autoplay
     public static void Initialize()
     {
         if (Engine.GetMainLoop() is SceneTree tree)
+        {
             tree.Connect(SceneTree.SignalName.ProcessFrame, Callable.From(OnProcessFrame));
+            tree.Root.FilesDropped += OnFilesDropped;
+        }
         ModelibApi.ModelExited += (id, code) => Say(code == 0 ? $"model {id} stopped" : $"model {id} exited (code {code}), see %APPDATA%/Modelib/logs");
+    }
+
+    private static void OnFilesDropped(string[] files)
+    {
+        foreach (string path in files)
+        {
+            string ext = System.IO.Path.GetExtension(path);
+            if (!ext.Equals(".modelpack", StringComparison.OrdinalIgnoreCase) && !ext.Equals(".zip", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var (ok, id, err) = ModelibApi.ImportModelPack(path);
+            Say(ok ? $"Imported model {id} (ready)" : $"Import failed: {err}");
+        }
     }
 
     private static double Now => Time.GetTicksMsec() / 1000.0;

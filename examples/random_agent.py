@@ -31,7 +31,7 @@ def main() -> int:
     ap.add_argument("--seed", default="MODELIB1")
     ap.add_argument("--character", default="SILENT")
     ap.add_argument("--ascension", type=int, default=10)
-    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--port", type=int, default=None, help="override bridge port (default: MODELIB_PORT / bridge.json / 8765)")
     ap.add_argument("--policy-seed", type=int, default=0)
     ap.add_argument("--attach", action="store_true", help="take over the run already in progress instead of starting one")
     args = ap.parse_args()

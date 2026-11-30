@@ -22,6 +22,8 @@
         "act_id": { "type": ["string", "null"] },
         "floor": { "type": "integer" },
         "room": { "type": ["string", "null"] },
+        "encounter_id": { "type": ["string", "null"] },
+        "event_id": { "type": ["string", "null"] },
         "gold": { "type": "integer" },
         "hp": { "type": "integer" },
         "max_hp": { "type": "integer" },
@@ -145,6 +147,24 @@
               }
             }
           ]
+        },
+        "rest_site": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object", "additionalProperties": false, "required": ["heal_amount", "nominal_heal"],
+              "properties": { "heal_amount": { "type": "integer" }, "nominal_heal": { "type": "integer" } }
+            }
+          ]
+        },
+        "event": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object", "additionalProperties": false, "required": ["id", "locked_options"],
+              "properties": { "id": { "type": "string" }, "locked_options": { "type": "array", "items": { "type": "string" } } }
+            }
+          ]
         }
       }
     }
@@ -153,16 +173,22 @@
     "coord": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2, "description": "[col, row]" },
     "card": {
       "type": "object", "additionalProperties": false, "required": ["id", "upgrade", "enchant"],
-      "properties": { "id": { "type": "string" }, "upgrade": { "type": "integer" }, "enchant": { "type": ["string", "null"] } }
+      "properties": {
+        "id": { "type": "string" }, "upgrade": { "type": "integer" }, "enchant": { "type": ["string", "null"] },
+        "type": { "type": "string" }, "rarity": { "type": "string" }
+      }
     },
     "hand_card": {
       "type": "object", "additionalProperties": false,
       "required": ["id", "upgrade", "enchant", "cost_x", "cost", "star_cost", "playable", "target", "damage", "block", "hits"],
       "properties": {
         "id": { "type": "string" }, "upgrade": { "type": "integer" }, "enchant": { "type": ["string", "null"] },
+        "type": { "type": "string" }, "rarity": { "type": "string" },
         "cost_x": { "type": "boolean" }, "cost": { "type": ["integer", "null"] }, "star_cost": { "type": ["integer", "null"] },
         "playable": { "type": "boolean" }, "target": { "type": "string" },
-        "damage": { "type": ["integer", "null"] }, "block": { "type": ["integer", "null"] }, "hits": { "type": ["integer", "null"] }
+        "damage": { "type": ["integer", "null"] }, "block": { "type": ["integer", "null"] }, "hits": { "type": ["integer", "null"] },
+        "vars": { "type": "object", "additionalProperties": { "type": "number" } },
+        "target_damage": { "oneOf": [{ "type": "null" }, { "type": "object", "additionalProperties": { "type": "integer" } }] }
       }
     },
     "creature": {

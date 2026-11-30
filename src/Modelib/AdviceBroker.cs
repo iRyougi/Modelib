@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Runs;
 using Modelib.Adapters;
 using Modelib.Protocol;
 
@@ -10,8 +12,10 @@ namespace Modelib;
 /// Advice requests (decisions D25-D29). A mod calls ModelibApi.RequestAdvice on the main thread; the frame for the
 /// player's current decision is built read-only and queued; the model's advisor connection long-polls
 /// <c>advice_wait</c>, gets the frame (header carries <c>request_id</c>), and answers with <c>advice</c>
-/// (<c>choice</c> descriptor, <c>scores</c>, <c>note</c>, <c>values</c>). The answer, or an error, reaches the mod's callback on the
-/// main thread as JSON. Nothing is ever executed in the game. One advisor connection at a time.
+/// (<c>choice</c> descriptor, <c>scores</c>, <c>note</c>, <c>values</c>, <c>candidate_values</c>, <c>meta</c>).
+/// The answer (including the request's <c>decision</c> and <c>candidates</c> snapshot so scores/candidate_values align
+/// unambiguously), or an error, reaches the mod's callback on the main thread as JSON. Nothing is ever executed in the
+/// game. One advisor connection at a time.
 /// </summary>
 internal static class AdviceBroker
 {
@@ -19,6 +23,7 @@ internal static class AdviceBroker
     {
         public required string Id;
         public required byte[] Frame;
+        public required JsonElement Decision;
         public required List<JsonElement> Candidates;
         public required Action<string> OnAnswer;
         public required long DeadlineMs;
@@ -71,16 +76,31 @@ internal static class AdviceBroker
     }
 
     /// <summary>ModelibApi.RequestAdvice (main thread). Errors are delivered through the callback too, never thrown.</summary>
-    public static void RequestOnMainThread(Action<string> onAnswer, int timeoutMs)
+    public static void RequestOnMainThread(Action<string> onAnswer, int timeoutMs, string? modelId = null)
     {
         string id = "a" + Interlocked.Increment(ref _nextId);
+        string? character = RunManager.Instance.IsInProgress && RunManager.Instance.DebugOnlyGetState() is { Players.Count: > 0 } s
+            ? s.Players[0].Character.Id.Entry : null;
+
+        if (!string.IsNullOrWhiteSpace(modelId) && ModelPackages.RunningId("advise") != modelId)
+        {
+            string? startErr = ModelPackages.Start(modelId, character);
+            if (startErr != null)
+            {
+                Deliver(onAnswer, Error(id, "no_advisor: " + startErr));
+                return;
+            }
+            lock (Gate) Awaiting.Add((id, onAnswer, Clock.ElapsedMilliseconds + Math.Max(100, timeoutMs) + AdvisorStartGraceMs));
+            return;
+        }
+
         IObservationEncoder? encoder;
         bool visibleState;
         lock (Gate) { encoder = _advisorEncoder; visibleState = _advisorVisibleState; }
         if (encoder == null)
         {
             // No advisor connected: start an enabled model package that advises, and answer once it has connected.
-            string? why = ModelPackages.EnsureRole("advise", null);
+            string? why = ModelPackages.EnsureRole("advise", character);
             if (why != null)
             {
                 Deliver(onAnswer, Error(id, "no_advisor: " + why));
@@ -119,7 +139,7 @@ internal static class AdviceBroker
 
     private static void BuildAndQueue(string id, Action<string> onAnswer, int timeoutMs, IObservationEncoder encoder, bool visibleState)
     {
-        var (error, frame, candidates) = LiveRunController.BuildAdviceFrame(encoder, visibleState, id);
+        var (error, frame, decision, candidates) = LiveRunController.BuildAdviceFrame(encoder, visibleState, id);
         if (error != null)
         {
             Deliver(onAnswer, Error(id, error));
@@ -129,7 +149,7 @@ internal static class AdviceBroker
         {
             Queued.Enqueue(new Request
             {
-                Id = id, Frame = frame!, Candidates = candidates!, OnAnswer = onAnswer,
+                Id = id, Frame = frame!, Decision = decision, Candidates = candidates!, OnAnswer = onAnswer,
                 DeadlineMs = Clock.ElapsedMilliseconds + Math.Max(100, timeoutMs),
             });
             Monitor.PulseAll(Gate);
@@ -160,29 +180,61 @@ internal static class AdviceBroker
     }
 
     public const int MaxValues = 16;
+    public const int MaxMetaBytes = 65_536;
 
     /// <summary>
     /// Optional <c>values</c>: the model's own estimates for the position, as an object of up to 16 finite numbers keyed
     /// by short names. Reserved names: <c>run_win</c> and <c>fight_win</c> (probabilities 0-1 of winning the run / the
     /// current fight); anything else is model-defined (e.g. a raw value-head output).
     /// </summary>
-    private static Dictionary<string, double>? ParseValues(JsonElement root)
+    private static Dictionary<string, double>? ParseValuesObject(JsonElement v, string label)
     {
-        if (!root.TryGetProperty("values", out var v) || v.ValueKind == JsonValueKind.Null) return null;
-        if (v.ValueKind != JsonValueKind.Object) throw new ArgumentException("values 必须是对象（名字 → 数字）。");
+        if (v.ValueKind != JsonValueKind.Object) throw new ArgumentException($"{label} 必须是对象（名字 → 数字）。");
         var values = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var e in v.EnumerateObject())
         {
-            if (e.Name.Length is 0 or > 32) throw new ArgumentException($"values 的名字长度须为 1-32：{e.Name}");
+            if (e.Name.Length is 0 or > 32) throw new ArgumentException($"{label} 的名字长度须为 1-32：{e.Name}");
             if (e.Value.ValueKind != JsonValueKind.Number || !double.IsFinite(e.Value.GetDouble()))
-                throw new ArgumentException($"values.{e.Name} 必须是有限数字。");
+                throw new ArgumentException($"{label}.{e.Name} 必须是有限数字。");
             double x = e.Value.GetDouble();
             if (e.Name is "run_win" or "fight_win" && x is < 0 or > 1)
-                throw new ArgumentException($"values.{e.Name} 是概率，必须在 0 到 1 之间，收到 {x}。");
+                throw new ArgumentException($"{label}.{e.Name} 是概率，必须在 0 到 1 之间，收到 {x}。");
             values[e.Name] = x;
-            if (values.Count > MaxValues) throw new ArgumentException($"values 最多 {MaxValues} 项。");
+            if (values.Count > MaxValues) throw new ArgumentException($"{label} 最多 {MaxValues} 项。");
         }
         return values.Count == 0 ? null : values;
+    }
+
+    private static Dictionary<string, double>? ParseValues(JsonElement root)
+    {
+        if (!root.TryGetProperty("values", out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        return ParseValuesObject(v, "values");
+    }
+
+    /// <summary>Optional <c>candidate_values</c>: per-candidate named numbers (same length as candidates; items may be null).</summary>
+    private static List<Dictionary<string, double>?>? ParseCandidateValues(JsonElement root, int expectedCount)
+    {
+        if (!root.TryGetProperty("candidate_values", out var cv) || cv.ValueKind == JsonValueKind.Null) return null;
+        if (cv.ValueKind != JsonValueKind.Array || cv.GetArrayLength() != expectedCount)
+            throw new ArgumentException($"candidate_values 必须是长度为 {expectedCount}（候选数）的数组。");
+        var list = new List<Dictionary<string, double>?>(expectedCount);
+        int i = 0;
+        foreach (var item in cv.EnumerateArray())
+        {
+            list.Add(item.ValueKind == JsonValueKind.Null ? null : ParseValuesObject(item, $"candidate_values[{i}]"));
+            i++;
+        }
+        return list;
+    }
+
+    /// <summary>Optional <c>meta</c>: arbitrary JSON object passed through to the requesting mod (capped at 64 KiB).</summary>
+    private static JsonElement? ParseMeta(JsonElement root)
+    {
+        if (!root.TryGetProperty("meta", out var m) || m.ValueKind == JsonValueKind.Null) return null;
+        if (m.ValueKind != JsonValueKind.Object) throw new ArgumentException("meta 必须是 JSON 对象。");
+        if (Encoding.UTF8.GetByteCount(m.GetRawText()) > MaxMetaBytes)
+            throw new ArgumentException($"meta 超过上限（{MaxMetaBytes} 字节）。");
+        return m.Clone();
     }
 
     /// <summary>advice (connection thread): validates the answer against the request's candidates and hands it to the mod.</summary>
@@ -218,15 +270,29 @@ internal static class AdviceBroker
         if (root.TryGetProperty("note", out var n) && n.ValueKind != JsonValueKind.Null)
             note = n.ValueKind == JsonValueKind.String ? n.GetString() : throw new ArgumentException("note 必须是字符串。");
         var values = ParseValues(root);
-        if (choice == null && scores == null && note == null && values == null)
-            throw new ArgumentException("advice 至少要给 choice、scores、note、values 中的一项。");
+        var candidateValues = ParseCandidateValues(root, r.Candidates.Count);
+        var meta = ParseMeta(root);
+        if (choice == null && scores == null && note == null && values == null && candidateValues == null && meta == null)
+            throw new ArgumentException("advice 至少要给 choice、scores、note、values、candidate_values、meta 中的一项。");
 
         lock (Gate)
         {
             if (!Sent.Remove(id))
                 throw new ArgumentException($"request_id {id} 已超时。");
         }
-        Deliver(r, JsonSerializer.Serialize(new { request_id = id, choice, choice_index = choiceIndex, scores, note, values }));
+        Deliver(r, JsonSerializer.Serialize(new
+        {
+            request_id = id,
+            decision = r.Decision,
+            candidates = r.Candidates,
+            choice,
+            choice_index = choiceIndex,
+            scores,
+            note,
+            values,
+            candidate_values = candidateValues,
+            meta,
+        }));
         return ProtocolV1.JsonPayload(JsonSerializer.SerializeToUtf8Bytes(new { ok = true }));
     }
 

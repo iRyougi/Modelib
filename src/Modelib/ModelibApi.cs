@@ -24,7 +24,7 @@ public enum ModelibControl
 public static class ModelibApi
 {
     /// <summary>Version of this C# API (semantic versioning; separate from the wire protocol).</summary>
-    public const string Version = "0.2.1";
+    public const string Version = "0.3.0";
 
     /// <summary>Wire protocol spoken to external models, e.g. "modelib/1".</summary>
     public static string Protocol => global::Modelib.Protocol.ProtocolV1.Name;
@@ -66,18 +66,56 @@ public static class ModelibApi
     public static bool AdvisorConnected => AdviceBroker.AdvisorConnected;
 
     /// <summary>
+    /// Read-only snapshot of the player's current decision (same header JSON shape as a decision frame: <c>decision</c>,
+    /// <c>candidates</c>, and <c>state</c> when <paramref name="includeVisibleState"/> is true). Returns null when no
+    /// run is active, the model is in control, or the screen is between decisions.
+    /// </summary>
+    public static string? SnapshotPlayerDecisionJson(bool includeVisibleState = true) =>
+        LiveRunController.SnapshotPlayerDecisionJson(includeVisibleState);
+
+    /// <summary>
     /// Asks the connected advisor model about the decision in front of the player, without doing anything in the game.
     /// <paramref name="onAnswer"/> runs on the main thread with JSON:
-    /// <c>{"request_id", "choice": descriptor|null, "choice_index": n|null, "scores": [..]|null, "note": text|null,
-    /// "values": {name: number}|null}</c> (values: the model's estimates; "run_win" and "fight_win" are win probabilities 0-1),
+    /// <c>{"request_id", "decision", "candidates", "choice": descriptor|null, "choice_index": n|null,
+    /// "scores": [..]|null, "note": text|null, "values": {name: number}|null, "candidate_values": [..]|null,
+    /// "meta": object|null}</c> (values: the model's estimates; "run_win" and "fight_win" are win probabilities 0-1),
     /// or <c>{"request_id", "error": "..."}</c> (no_advisor, model_in_control, not_ready, unsupported, timeout, advisor_disconnected, ...).
     /// Supported decisions: Combat, Map, CardReward, Rewards, Event, RestSite, Shop, Treasure.
     /// </summary>
     public static void RequestAdvice(Action<string> onAnswer, int timeoutMs = 10_000) =>
         AdviceBroker.RequestOnMainThread(onAnswer, timeoutMs);
 
-    /// <summary>Model packages found among the loaded mods (mods whose manifest has a "modelib_model" field).</summary>
+    /// <summary>Same as <see cref="RequestAdvice(Action{string}, int)"/>, optionally targeting a specific advisor model id.</summary>
+    public static void RequestAdvice(Action<string> onAnswer, int timeoutMs, string? modelId) =>
+        AdviceBroker.RequestOnMainThread(onAnswer, timeoutMs, modelId);
+
+    /// <summary>Model packages discovered from user model packs (%APPDATA%/Modelib/models) and loaded mods.</summary>
     public static IReadOnlyList<ModelibModelInfo> Models => ModelPackages.List();
+
+    /// <summary>Shared runtimes discovered from user runtimes (%APPDATA%/Modelib/runtimes) and loaded mods.</summary>
+    public static IReadOnlyList<ModelibRuntimeInfo> Runtimes => ModelPackages.ListRuntimes();
+
+    /// <summary>Problems encountered while loading or starting model packages and runtimes.</summary>
+    public static IReadOnlyList<string> ModelProblems => ModelPackages.LoadProblems;
+
+    /// <summary>Problems encountered while loading observation adapter plugins.</summary>
+    public static IReadOnlyList<string> AdapterProblems => Adapters.AdapterRegistry.LoadProblems;
+
+    /// <summary>Current unrecoverable or sticky bridge fault, or null when healthy.</summary>
+    public static string? BridgeFault => BridgeServer.CombinedStickyFault;
+
+    /// <summary>Re-scans user model/runtime directories and loaded mods without restarting the game.</summary>
+    public static void ReloadModels() => ModelPackages.Reload();
+
+    /// <summary>
+    /// Imports a <c>.modelpack</c> or <c>.zip</c> model/runtime package into the user Modelib directory and hot-reloads
+    /// <see cref="Models"/> / <see cref="Runtimes"/>. Returns <c>(true, id, null)</c> on success, else <c>(false, null, error)</c>.
+    /// </summary>
+    public static (bool Ok, string? Id, string? Error) ImportModelPack(string archivePath) =>
+        ModelPackages.ImportPack(archivePath);
+
+    /// <summary>Raised on the main thread after <see cref="ReloadModels"/> or <see cref="ImportModelPack"/> updates the model list.</summary>
+    public static event Action? ModelsChanged;
 
     /// <summary>
     /// Asks the model to play the run in progress (or the next run, if none is in progress): starts an enabled model
@@ -85,6 +123,12 @@ public static class ModelibApi
     /// Installing a model package never makes it play by itself; this (or the config file's "model") does.
     /// </summary>
     public static string? RequestPlay() => ModelPackages.RequestPlay();
+
+    /// <summary>
+    /// Same as <see cref="RequestPlay()"/>, with optional <see cref="ModelibPlayOptions"/> (specific model id,
+    /// partial-control decision <c>Kinds</c>, <c>AutoGold</c>, <c>AutoRelics</c>).
+    /// </summary>
+    public static string? RequestPlay(ModelibPlayOptions? options) => ModelPackages.RequestPlay(options);
 
     /// <summary>Withdraws the play request and gives control back to the player now; the run is left as it is.</summary>
     public static void CancelPlay() => ModelPackages.CancelPlay();
@@ -175,6 +219,16 @@ public static class ModelibApi
         _last = now;
         Log.Info($"[Modelib] control: {now}");
         Notify(ControlChanged, now, nameof(ControlChanged));
+    }
+
+    internal static void RaiseModelsChanged()
+    {
+        if (ModelsChanged == null) return;
+        foreach (Action h in ModelsChanged.GetInvocationList())
+        {
+            try { h(); }
+            catch (Exception ex) { Log.Error($"[Modelib] ModelsChanged subscriber {h.Method.DeclaringType?.FullName} threw: {ex}"); }  // fail-open: another mod's handler must not break reload; logged
+        }
     }
 
     internal static void RaiseModelExited(string id, int code)

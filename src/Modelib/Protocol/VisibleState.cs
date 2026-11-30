@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.Rewards;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using Sts2Headless;
 
@@ -49,6 +50,8 @@ internal static class VisibleState
         ["act_id"] = s.Act?.Id.Entry,
         ["floor"] = s.TotalFloor,
         ["room"] = s.CurrentRoom?.RoomType.ToString(),
+        ["encounter_id"] = s.CurrentRoom is CombatRoom cr ? cr.Encounter?.Id.Entry : null,
+        ["event_id"] = s.CurrentRoom is EventRoom er ? (er.LocalMutableEvent?.Id.Entry ?? er.CanonicalEvent?.Id.Entry) : null,
         ["gold"] = me.Gold,
         ["hp"] = me.Creature.CurrentHp,
         ["max_hp"] = me.Creature.MaxHp,
@@ -108,7 +111,7 @@ internal static class VisibleState
                 ["passive"] = (double)o.PassiveVal,
                 ["evoke"] = (double)o.EvokeVal,
             }).ToList(),
-            ["hand"] = pcs.Hand.Cards.Select(HandCard).ToList(),
+            ["hand"] = pcs.Hand.Cards.Select(c => HandCard(c, cs, me)).ToList(),
             // The draw pile view lists its cards sorted; the order is never given.
             ["draw"] = new Dictionary<string, object?>
             {
@@ -171,9 +174,11 @@ internal static class VisibleState
         ["id"] = c.Id.Entry,
         ["upgrade"] = c.CurrentUpgradeLevel,
         ["enchant"] = c.Enchantment?.Id.Entry,
+        ["type"] = c.Type.ToString(),
+        ["rarity"] = c.Rarity.ToString(),
     };
 
-    private static Dictionary<string, object?> HandCard(CardModel c)
+    private static Dictionary<string, object?> HandCard(CardModel c, ICombatState cs, Player me)
     {
         var card = Card(c);
         bool costsX = c.EnergyCost.CostsX;
@@ -185,8 +190,11 @@ internal static class VisibleState
         // The numbers printed on the card face: the game's own preview with no target (restored by EncodingWriteGuard).
         c.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, c.DynamicVars);
         int? dmg = null, block = null, hits = null;
+        var vars = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var (name, v) in c.DynamicVars)
         {
+            double pv = (double)v.PreviewValue;
+            if (double.IsFinite(pv)) vars[name] = pv;
             if (name is "Damage" or "CalculatedDamage" or "OstyDamage") dmg = (int)v.PreviewValue;
             else if (name is "Block" or "CalculatedBlock") block = (int)v.PreviewValue;
             else if (name is "HitCount" or "CalculatedHits") hits = (int)v.PreviewValue;
@@ -194,6 +202,34 @@ internal static class VisibleState
         card["damage"] = dmg;
         card["block"] = block;
         card["hits"] = hits;
+        card["vars"] = vars;
+
+        // Per-target card-face damage preview for targeted cards (e.g. Vulnerable / enemy powers), restored by EncodingWriteGuard.
+        Dictionary<string, int>? targetDamage = null;
+        if (c.TargetType == TargetType.AnyEnemy)
+        {
+            var creatures = cs.Creatures;
+            for (int pos = 0; pos < creatures.Count; pos++)
+            {
+                var enemy = creatures[pos];
+                if (!enemy.IsAlive || enemy.IsPlayer || enemy.Side == me.Creature.Side) continue;
+                try
+                {
+                    c.UpdateDynamicVarPreview(CardPreviewMode.Normal, enemy, c.DynamicVars);
+                    foreach (var (name, v) in c.DynamicVars)
+                    {
+                        if (name is "Damage" or "CalculatedDamage" or "OstyDamage")
+                        {
+                            (targetDamage ??= new Dictionary<string, int>(StringComparer.Ordinal))[pos.ToString()] = (int)v.PreviewValue;
+                            break;
+                        }
+                    }
+                }
+                catch (Exception) { }  // fail-open: preview unavailable for this target, omitted rather than guessing
+            }
+            c.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, c.DynamicVars);
+        }
+        card["target_damage"] = targetDamage;
         return card;
     }
 
@@ -226,12 +262,29 @@ internal static class VisibleState
                 ["options"] = pc.Options.Select(Card).ToList(),
                 ["selected"] = session.SelectedIndices.ToList(),
             };
+        Dictionary<string, object?>? restSite = null;
+        if (d.Kind == DecisionKind.RestSite)
+        {
+            var (actual, nominal, _) = RunSession.RestHealInfo(me);
+            restSite = new Dictionary<string, object?> { ["heal_amount"] = actual, ["nominal_heal"] = nominal };
+        }
+        Dictionary<string, object?>? evInfo = null;
+        if (d.Kind == DecisionKind.Event && me.RunState.CurrentRoom is EventRoom evRoom && (evRoom.LocalMutableEvent ?? evRoom.CanonicalEvent) is { } ev)
+        {
+            evInfo = new Dictionary<string, object?>
+            {
+                ["id"] = ev.Id.Entry,
+                ["locked_options"] = ev.CurrentOptions.Where(o => o.IsLocked).Select(o => o.TextKey).ToList(),
+            };
+        }
         return new Dictionary<string, object?>
         {
             ["shown"] = shown,
             ["unaffordable"] = locked,
             ["card_select"] = select,
             ["crystal_sphere"] = d.Kind == DecisionKind.Minigame && FakeScreens.CrystalSphere is { } m ? Sphere(m) : null,
+            ["rest_site"] = restSite,
+            ["event"] = evInfo,
         };
     }
 

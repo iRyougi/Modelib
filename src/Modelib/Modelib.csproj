@@ -47,6 +47,7 @@
   <ItemGroup>
     <None Include="Modelib.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(MSBuildThisFileDirectory)../../vendor/alphadefect/engine/catalog/*.txt" Link="catalog/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)../../python/modelib_client.py" Link="scripts/modelib_client.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- The encoder used to be linked from an external checkout; fail instead of silently ignoring the old variables. -->

@@ -36,5 +36,23 @@ public sealed class VisibleStateSchemaTests
         var missing = samples[0]!.DeepClone();
         missing.AsObject().Remove("screen");
         Assert.False(schema.Evaluate(missing, options).IsValid, "a missing required field must be refused");
+
+        // 0.8.0 additive optional fields within visible_state/1 must validate cleanly.
+        var enriched = samples.First(s => s!["combat"] is JsonObject)!.DeepClone();
+        enriched["run"]!["encounter_id"] = "JAW_WORM";
+        enriched["run"]!["event_id"] = null;
+        enriched["screen"]!["rest_site"] = new JsonObject { ["heal_amount"] = 20, ["nominal_heal"] = 24 };
+        enriched["screen"]!["event"] = new JsonObject { ["id"] = "NEOW", ["locked_options"] = new JsonArray() };
+        var hand = enriched["combat"]!["hand"]!.AsArray();
+        if (hand.Count > 0)
+        {
+            hand[0]!["type"] = "Attack";
+            hand[0]!["rarity"] = "Basic";
+            hand[0]!["vars"] = new JsonObject { ["Damage"] = 6.0 };
+            hand[0]!["target_damage"] = new JsonObject { ["1"] = 9 };
+        }
+        var enrichedResult = schema.Evaluate(enriched, options);
+        Assert.True(enrichedResult.IsValid, "0.8.0 optional fields must pass schema: " + string.Join("; ",
+            enrichedResult.Details.Where(d => d.HasErrors).SelectMany(d => d.Errors!.Select(e => $"{d.InstanceLocation} {e.Value}")).Take(5)));
     }
 }

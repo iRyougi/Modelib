@@ -143,11 +143,19 @@ class ModelibClient:
         return self._frame((kind, body))
 
     def advice(self, request_id: str, choice: dict[str, Any] | None = None, scores: list[float] | None = None,
-               note: str | None = None, values: dict[str, float] | None = None) -> dict[str, Any]:
-        """Answer an advice request: a candidate descriptor from that frame, per-candidate scores, a note, and/or
-        values (the model's estimates by name, up to 16; "run_win" and "fight_win" are win probabilities 0-1)."""
-        return self._json(self._roundtrip({"op": "advice", "request_id": request_id, "choice": choice,
-                                           "scores": scores, "note": note, "values": values}))
+               note: str | None = None, values: dict[str, float] | None = None,
+               candidate_values: list[dict[str, float] | None] | None = None,
+               meta: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Answer an advice request: a candidate descriptor from that frame, per-candidate scores, a note,
+        values (model estimates by name, up to 16; "run_win" and "fight_win" are win probabilities 0-1),
+        candidate_values (per-candidate named numbers), and/or meta (arbitrary JSON object up to 64 KiB)."""
+        req: dict[str, Any] = {"op": "advice", "request_id": request_id, "choice": choice,
+                               "scores": scores, "note": note, "values": values}
+        if candidate_values is not None:
+            req["candidate_values"] = candidate_values
+        if meta is not None:
+            req["meta"] = meta
+        return self._json(self._roundtrip(req))
 
     # -- framing ----------------------------------------------------------------------------------------------
     def _next_seq(self) -> int:
@@ -234,9 +242,13 @@ def run_play_loop(choose: Callable[[Frame], int], adapter: dict[str, Any] | None
                         time.sleep(poll)
                         continue
                     done.add((seed, request))
+                    opts = st.get("play_request_options") or {}
+                    req_kinds = opts.get("kinds") if opts.get("kinds") is not None else kinds
+                    req_auto_gold = True if opts.get("auto_gold") is None else bool(opts["auto_gold"])
+                    req_auto_relics = False if opts.get("auto_relics") is None else bool(opts["auto_relics"])
                     log(f"attaching to run {seed}")
                     try:
-                        frame = c.attach(kinds=kinds, wait_timeout_ms=600000)
+                        frame = c.attach(auto_gold=req_auto_gold, auto_relics=req_auto_relics, kinds=req_kinds, wait_timeout_ms=600000)
                         while not frame.done:
                             frame = c.step(descriptor=frame.candidates[choose(frame)], wait_timeout_ms=600000)
                         log(f"run {seed} ended: {frame.kind}")
@@ -270,7 +282,7 @@ def run_advise_loop(advise: Callable[[Frame], tuple[Any, ...]],
                     adapter: dict[str, Any] | None = None, capabilities: tuple[str, ...] = ("visible_state",),
                     host: str | None = None, port: int | None = None, log: Callable[[str], None] = print) -> None:
     """Runner loop for an "advise" model package: answer each advice request with advise(frame) ->
-    (candidate index or None, per-candidate scores or None, note or None[, values dict or None]).
+    (candidate index or None, per-candidate scores or None, note or None[, values[, candidate_values[, meta]]]).
     Reconnects if the game restarts."""
     caps = sorted(set(capabilities) | {"advise"})
     while True:
@@ -282,9 +294,12 @@ def run_advise_loop(advise: Callable[[Frame], tuple[Any, ...]],
                     if frame is None:
                         continue
                     idx, scores, note, *rest = advise(frame)
+                    values = rest[0] if len(rest) > 0 else None
+                    cand_values = rest[1] if len(rest) > 1 else None
+                    meta = rest[2] if len(rest) > 2 else None
                     try:
                         c.advice(frame.header["request_id"], choice=None if idx is None else frame.candidates[idx],
-                                 scores=scores, note=note, values=rest[0] if rest else None)
+                                 scores=scores, note=note, values=values, candidate_values=cand_values, meta=meta)
                     except ModelibError as e:
                         log(f"answer refused: {e}")  # e.g. the request timed out meanwhile
         except (OSError, ModelibError) as e:
@@ -310,12 +325,14 @@ def load_schema(path: str | Path = SCHEMA_PATH) -> dict[str, Any]:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-def validate_visible_state(state: Any, schema: dict[str, Any] | None = None) -> list[str]:
-    """Problems found (empty = valid). Supports type, const, enum, required, properties, additionalProperties false,
-    items, minItems, maxItems, oneOf and local $ref, which is all visible_state.v1.schema.json uses."""
+def validate_visible_state(state: Any, schema: dict[str, Any] | None = None, *, strict: bool = False) -> list[str]:
+    """Problems found (empty = valid). Supports type, const, enum, required, properties, additionalProperties,
+    items, minItems, maxItems, oneOf and local $ref, which is all visible_state.v1.schema.json uses.
+    By default strict=False so consumers ignore newly added keys within visible_state/1; pass strict=True in
+    producer/schema tests to enforce additionalProperties: false."""
     schema = schema or load_schema()
     errors: list[str] = []
-    _check(state, schema, schema, "$", errors)
+    _check(state, schema, schema, "$", errors, strict)
     return errors
 
 
@@ -327,15 +344,15 @@ def _type_ok(value: Any, t: str) -> bool:
     return isinstance(value, _TYPES[t])
 
 
-def _check(v: Any, s: dict[str, Any], root: dict[str, Any], path: str, errors: list[str]) -> None:
+def _check(v: Any, s: dict[str, Any], root: dict[str, Any], path: str, errors: list[str], strict: bool) -> None:
     if "$ref" in s:
         node: Any = root
         for part in s["$ref"].lstrip("#/").split("/"):
             node = node[part]
-        _check(v, node, root, path, errors)
+        _check(v, node, root, path, errors, strict)
         return
     if "oneOf" in s:
-        matches = sum(1 for sub in s["oneOf"] if not _sub_errors(v, sub, root, path))
+        matches = sum(1 for sub in s["oneOf"] if not _sub_errors(v, sub, root, path, strict))
         if matches != 1:
             errors.append(f"{path}: matches {matches} of oneOf")
         return
@@ -353,10 +370,13 @@ def _check(v: Any, s: dict[str, Any], root: dict[str, Any], path: str, errors: l
             if k not in v:
                 errors.append(f"{path}: missing {k}")
         props = s.get("properties", {})
+        addl = s.get("additionalProperties")
         for k, sub in v.items():
             if k in props:
-                _check(sub, props[k], root, f"{path}.{k}", errors)
-            elif s.get("additionalProperties") is False:
+                _check(sub, props[k], root, f"{path}.{k}", errors, strict)
+            elif isinstance(addl, dict):
+                _check(sub, addl, root, f"{path}.{k}", errors, strict)
+            elif addl is False and strict:
                 errors.append(f"{path}: unexpected key {k}")
     if isinstance(v, list):
         if "minItems" in s and len(v) < s["minItems"]:
@@ -365,10 +385,10 @@ def _check(v: Any, s: dict[str, Any], root: dict[str, Any], path: str, errors: l
             errors.append(f"{path}: more than {s['maxItems']} items")
         if "items" in s:
             for i, item in enumerate(v):
-                _check(item, s["items"], root, f"{path}[{i}]", errors)
+                _check(item, s["items"], root, f"{path}[{i}]", errors, strict)
 
 
-def _sub_errors(v: Any, s: dict[str, Any], root: dict[str, Any], path: str) -> list[str]:
+def _sub_errors(v: Any, s: dict[str, Any], root: dict[str, Any], path: str, strict: bool) -> list[str]:
     errs: list[str] = []
-    _check(v, s, root, path, errs)
+    _check(v, s, root, path, errs, strict)
     return errs
