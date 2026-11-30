@@ -282,7 +282,7 @@ def run_advise_loop(advise: Callable[[Frame], tuple[Any, ...]],
                     adapter: dict[str, Any] | None = None, capabilities: tuple[str, ...] = ("visible_state",),
                     host: str | None = None, port: int | None = None, log: Callable[[str], None] = print) -> None:
     """Runner loop for an "advise" model package: answer each advice request with advise(frame) ->
-    (candidate index or None, per-candidate scores or None, note or None[, values[, candidate_values[, meta]]]).
+    (candidate index or None, per-candidate scores or None, note or None[, values dict or None]).
     Reconnects if the game restarts."""
     caps = sorted(set(capabilities) | {"advise"})
     while True:

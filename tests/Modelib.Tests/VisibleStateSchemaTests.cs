@@ -37,7 +37,6 @@ public sealed class VisibleStateSchemaTests
         missing.AsObject().Remove("screen");
         Assert.False(schema.Evaluate(missing, options).IsValid, "a missing required field must be refused");
 
-        // 0.8.0 additive optional fields within visible_state/1 must validate cleanly.
         var enriched = samples.First(s => s!["combat"] is JsonObject)!.DeepClone();
         enriched["run"]!["encounter_id"] = "JAW_WORM";
         enriched["run"]!["event_id"] = null;
@@ -52,7 +51,7 @@ public sealed class VisibleStateSchemaTests
             hand[0]!["target_damage"] = new JsonObject { ["1"] = 9 };
         }
         var enrichedResult = schema.Evaluate(enriched, options);
-        Assert.True(enrichedResult.IsValid, "0.8.0 optional fields must pass schema: " + string.Join("; ",
+        Assert.True(enrichedResult.IsValid, "additive optional fields must pass schema: " + string.Join("; ",
             enrichedResult.Details.Where(d => d.HasErrors).SelectMany(d => d.Errors!.Select(e => $"{d.InstanceLocation} {e.Value}")).Take(5)));
     }
 }

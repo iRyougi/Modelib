@@ -37,8 +37,9 @@ public static class Autoplay
             string ext = System.IO.Path.GetExtension(path);
             if (!ext.Equals(".modelpack", StringComparison.OrdinalIgnoreCase) && !ext.Equals(".zip", StringComparison.OrdinalIgnoreCase))
                 continue;
-            var (ok, id, err) = ModelibApi.ImportModelPack(path);
-            Say(ok ? $"Imported model {id} (ready)" : $"Import failed: {err}");
+            Say($"Importing {System.IO.Path.GetFileName(path)}…");
+            ModelibApi.ImportModelPackAsync(path, (ok, id, err) =>
+                Say(ok ? $"Imported weight pack {id} (ready)" : $"Import failed: {err}"));
         }
     }
 

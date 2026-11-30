@@ -146,29 +146,21 @@ Modelib 只做接口：协议、观测适配器、接管与交还。状态显示
 - 方法：`Release()`，立刻把控制交还玩家，对局保持原样。
 - 接管：`RequestPlay()`、`RequestPlay(ModelibPlayOptions)`（可指定 `ModelId`、半托管 `Kinds`、`AutoGold`、`AutoRelics`）、`CancelPlay()`、`PlayRequested`（见第 9 节）。
 - 玩家局面快照：`SnapshotPlayerDecisionJson(includeVisibleState = true)`，在玩家控制期间于主线程只读返回与帧头同构的 JSON（`decision`、`candidates`、`state`）。
-- 建议：`AdvisorConnected`（是否有模型以 `advise` 能力连着）；`RequestAdvice(onAnswer, timeoutMs = 10000[, modelId])`，回调在主线程收到 JSON：`{"request_id","decision","candidates","choice","choice_index","scores","note","values","candidate_values","meta"}`（自带当次请求的 `decision` 与 `candidates`，方便把 `scores`/`candidate_values` 精确对齐到候选），出错时为 `{"request_id","error"}`，错误包括 `no_advisor`、`model_in_control`、`not_ready`、`unsupported`、`timeout`、`advisor_disconnected`；事件 `PlayerDecisionChanged`，玩家控制时，面前的决策换了就触发，参数为决策类型，没有决策时为空串，只在有订阅者时才检查。
-- 诊断与热加载：`Models`（含 `Runtime`、`Weights`、`MetaJson`、`Source`）、`Runtimes`、`ModelProblems`、`AdapterProblems`、`BridgeFault`、`ReloadModels()`、`ImportModelPack(archivePath)`、`ModelsChanged` 事件。
+- 建议：`AdvisorConnected`（是否有模型以 `advise` 能力连着）；`RequestAdvice(onAnswer, timeoutMs = 10000[, modelId])`，回调在主线程收到 JSON：`{"request_id","decision","candidates","choice","choice_index","scores","note","values","candidate_values","meta"}`（自带当次请求的 `decision` 与 `candidates`，方便把 `scores`/`candidate_values` 精确对齐到候选；默认与指定 `modelId` 都会按当前对局角色匹配顾问包的 `characters`，且切换 `advise` 模型采取角色隔离，不会停掉正在 `play` 的模型），出错时为 `{"request_id","error"}`；事件 `PlayerDecisionChanged`，玩家控制时，面前的决策换了就触发，参数为决策类型，没有决策时为空串，只在有订阅者时才检查。
+- 诊断与热加载：`Models`（含 `Runtime`、`Weights`、`MetaJson`、`Source`）、`Runtimes`、`ModelProblems`、`AdapterProblems`、`BridgeFault`、`ReloadModels()`、`ImportModelPack(archivePath)`、`ImportModelPackAsync(archivePath, onComplete)`、`ModelsChanged` 事件。
 - 都在 Godot 主线程上调用。
 
 Modelib 本身不带任何界面元素。
 
-## 9. 模型包与共享运行环境（Runtime）：让玩家秒装即用
+## 9. 模型包与共享运行环境（Runtime）：让玩家装上就能用
 
-Modelib 0.8.0 起同时扫描两处位置（无需重启游戏即可通过 `ModelibApi.ReloadModels()` 或拖拽导入刷新）：
-1. **用户模型目录**（优先，覆盖同 id 的创意工坊旧版）：`%APPDATA%\Modelib\models\<id>\` 与 `%APPDATA%\Modelib\runtimes\<id>\`（macOS/Linux 在 `~/.config/Modelib/`）。玩家安装 `Modelib.Autoplay` 后，可直接把 `.modelpack` / `.zip` **拖进游戏窗口一键导入并热生效**。
-2. **游戏 Mod 目录 / 创意工坊**：普通 mod 文件夹，玩家像装别的 mod 一样装它。
+Modelib 协议 `modelib/1` 在同一主版本内保持向后兼容（只增不改），因此升级 Modelib 本体不会破坏已发布的模型包。模型包与共享运行环境的信任边界如下：
+1. **游戏 Mod 目录 / 创意工坊**（`mods/`）：可安装传统的自包含模型包（声明 `"command"`）、共享推理运行环境（声明 `"modelib_runtime"`）或纯权重模型包（声明 `"runtime"` + `"weights"`）。
+2. **用户纯权重目录与窗口拖拽导入**（`%APPDATA%\Modelib\models\<id>\`，macOS/Linux 在 `~/.config/Modelib/`）：**仅接受纯数据权重包**（只含 `model.json` + `.pt`/`.onnx`/`.safetensors` 等数据文件，严禁包含 `.exe`/`.dll`/脚本或 `"command"` 配置）。安装 `Modelib.Autoplay` 后，玩家把 `.modelpack` / `.zip` 拖进游戏窗口即可在后台异步校验解压并热生效，无需重启游戏，并优先覆盖同 `id` 的创意工坊旧版。
 
-**推荐拆分模式（共享 Runtime + 纯权重 `.modelpack`）**：
-- **共享运行环境（安装一次）**：mod 或 `runtimes/` 目录中的清单声明 `"modelib_runtime": {"id": "alphadefect-torch", "name": "…", "version": "1.0.0", "command": ["runner/runner.exe", "--weights", "{weights}"]}`。
-- **纯权重模型包（`.modelpack` / `.zip`，仅十几~几十 MB，不含代码）**：包内只需 `model.json` + 权重文件：
-  ```json
-  {
-    "id": "my-silent-model", "name": "My Silent model", "version": "1.0.0",
-    "roles": ["play", "advise"], "runtime": "alphadefect-torch", "weights": "model.pt",
-    "characters": ["SILENT"], "description": "…", "meta": { "author": "…" }
-  }
-  ```
-  Modelib 启动共享运行时，会通过 `MODELIB_SCRIPTS_DIR` 注入随 Modelib 本体附带的最新 `modelib_client.py`，因此升级 Modelib 时无需重新打包或重下存量权重包。
+**共享 Runtime + 纯权重 `.modelpack` 清单示例**：
+- 共享运行环境（作为独立 mod 安装一次）：`"modelib_runtime": {"id": "alphadefect-torch", "name": "…", "version": "1.0.0", "command": ["runner/runner.exe", "--weights", "{weights}"]}`。
+- 纯权重包 `model.json`：`{"id": "my-silent-model", "name": "My Silent model", "version": "1.0.0", "roles": ["play", "advise"], "runtime": "alphadefect-torch", "weights": "model.pt", "characters": ["SILENT"], "meta": {"author": "…"}}`（`weights` 与 `catalog` 必须是包内相对路径，禁止超出包目录）。
 
 **装上并启用只表示"有这个模型可用"，它不会自己开始打**：
 - **给建议**：有 mod 调用 `RequestAdvice` 时自动启动。

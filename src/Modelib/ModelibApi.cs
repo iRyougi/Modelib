@@ -85,14 +85,17 @@ public static class ModelibApi
     public static void RequestAdvice(Action<string> onAnswer, int timeoutMs = 10_000) =>
         AdviceBroker.RequestOnMainThread(onAnswer, timeoutMs);
 
-    /// <summary>Same as <see cref="RequestAdvice(Action{string}, int)"/>, optionally targeting a specific advisor model id.</summary>
+    /// <summary>
+    /// Same as <see cref="RequestAdvice(Action{string}, int)"/>, optionally targeting a specific advisor model id.
+    /// Role-isolated: never stops a different model currently playing the run.
+    /// </summary>
     public static void RequestAdvice(Action<string> onAnswer, int timeoutMs, string? modelId) =>
         AdviceBroker.RequestOnMainThread(onAnswer, timeoutMs, modelId);
 
-    /// <summary>Model packages discovered from user model packs (%APPDATA%/Modelib/models) and loaded mods.</summary>
+    /// <summary>Model packages discovered from user weight packs (%APPDATA%/Modelib/models) and loaded mods.</summary>
     public static IReadOnlyList<ModelibModelInfo> Models => ModelPackages.List();
 
-    /// <summary>Shared runtimes discovered from user runtimes (%APPDATA%/Modelib/runtimes) and loaded mods.</summary>
+    /// <summary>Shared runtimes discovered among loaded mods.</summary>
     public static IReadOnlyList<ModelibRuntimeInfo> Runtimes => ModelPackages.ListRuntimes();
 
     /// <summary>Problems encountered while loading or starting model packages and runtimes.</summary>
@@ -104,17 +107,24 @@ public static class ModelibApi
     /// <summary>Current unrecoverable or sticky bridge fault, or null when healthy.</summary>
     public static string? BridgeFault => BridgeServer.CombinedStickyFault;
 
-    /// <summary>Re-scans user model/runtime directories and loaded mods without restarting the game.</summary>
+    /// <summary>Re-scans user weight packs and loaded mods without restarting the game.</summary>
     public static void ReloadModels() => ModelPackages.Reload();
 
     /// <summary>
-    /// Imports a <c>.modelpack</c> or <c>.zip</c> model/runtime package into the user Modelib directory and hot-reloads
-    /// <see cref="Models"/> / <see cref="Runtimes"/>. Returns <c>(true, id, null)</c> on success, else <c>(false, null, error)</c>.
+    /// Synchronously imports a pure-weight <c>.modelpack</c> / <c>.zip</c> archive into <c>%APPDATA%/Modelib/models</c>
+    /// and hot-reloads <see cref="Models"/>. Executable files and <c>command</c> manifests are refused.
     /// </summary>
     public static (bool Ok, string? Id, string? Error) ImportModelPack(string archivePath) =>
         ModelPackages.ImportPack(archivePath);
 
-    /// <summary>Raised on the main thread after <see cref="ReloadModels"/> or <see cref="ImportModelPack"/> updates the model list.</summary>
+    /// <summary>
+    /// Non-blocking version of <see cref="ImportModelPack"/>: extracts and validates the archive on a background thread,
+    /// then swaps the folder, reloads <see cref="Models"/>, and invokes <paramref name="onComplete"/> on the main thread.
+    /// </summary>
+    public static void ImportModelPackAsync(string archivePath, Action<bool, string?, string?> onComplete) =>
+        ModelPackages.ImportPackAsync(archivePath, onComplete);
+
+    /// <summary>Raised on the main thread after <see cref="ReloadModels"/> or model-pack import updates the model list.</summary>
     public static event Action? ModelsChanged;
 
     /// <summary>

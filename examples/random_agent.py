@@ -44,7 +44,7 @@ def main() -> int:
         frame = c.attach() if args.attach else c.reset(seed=args.seed, character=args.character, ascension=args.ascension)
         steps = 0
         while not frame.done:
-            problems = validate_visible_state(frame.state, schema)
+            problems = validate_visible_state(frame.state, schema, strict=True)
             if problems:
                 raise SystemExit(f"visible_state does not match the schema at step {steps}: {problems[:5]}")
             i = choose(frame.state, frame.candidates, rng)

@@ -1,12 +1,11 @@
 using System.Diagnostics;
-using System.IO.Compression;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Runs;
+using Modelib.Protocol;
 
 namespace Modelib;
 
@@ -16,9 +15,9 @@ public sealed record ModelibModelInfo(
     string? Description, string Directory, bool Running,
     string? Runtime = null, string? Weights = null, string? MetaJson = null, string Source = "mod");
 
-/// <summary>A shared model runtime discovered from user runtimes (%APPDATA%/Modelib/runtimes) or loaded mods.</summary>
+/// <summary>A shared model runtime discovered among loaded mods.</summary>
 public sealed record ModelibRuntimeInfo(
-    string Id, string Name, string Version, string? Description, string Directory, string Source = "mod");
+    string Id, string Name, string Version, string? Description, string Directory);
 
 /// <summary>Optional parameters for <see cref="ModelibApi.RequestPlay(ModelibPlayOptions?)"/>.</summary>
 public sealed record ModelibPlayOptions(
@@ -28,57 +27,34 @@ public sealed record ModelibPlayOptions(
     bool? AutoRelics = null);
 
 /// <summary>
-/// Model packages and shared runtimes: discovered from both <c>&lt;ApplicationData&gt;/Modelib/models/</c> (pure weight
-/// packs, hot-reloadable, no game restart required) and loaded game mods whose manifest carries <c>"modelib_model"</c>
-/// or <c>"modelib_runtime"</c>.
-/// <para>A model package may either provide its own <c>"command"</c> (self-contained runner) or reference a shared
-/// <c>"runtime"</c> id together with <c>"weights"</c> (a lightweight weight-only pack). When a shared runtime is used,
-/// Modelib passes its own up-to-date glue scripts via <c>MODELIB_SCRIPTS_DIR</c>, so updating Modelib never requires
-/// rebuilding weight packs.</para>
+/// Model packages and shared runtimes.
+/// <para>Trust boundary: executable programs (packages with <c>"command"</c> and shared <c>"modelib_runtime"</c> mods)
+/// are loaded ONLY from enabled game mods (<see cref="ModManager.Mods"/>). User directory packs
+/// (<c>&lt;ApplicationData&gt;/Modelib/models/</c>) and drag-and-drop <c>.modelpack</c> imports accept pure data weight
+/// packs ONLY (<c>"runtime"</c> + <c>"weights"</c>, no executables or scripts).</para>
 /// </summary>
 internal static class ModelPackages
 {
-    private sealed record RuntimeDef(
-        string Id, string Name, string Version, string[] Command, string? Description, string Dir, string Source);
-
-    private sealed record Package(
-        string Id, string Name, string Version, string[] Roles, string[]? Command, string? RuntimeId, string? Weights,
-        string[]? Characters, string? Description, string Dir, string? Catalog, string? MetaJson, string Source)
-    {
-        public bool Fits(string? character) =>
-            character == null || Characters is not { Length: > 0 } c || c.Contains(character, StringComparer.OrdinalIgnoreCase);
-    }
-
     private sealed class Running
     {
-        public required Package Package;
+        public required ModelPackValidator.PackageManifest Package;
         public required Process Process;
     }
 
-    public const string ManifestKey = "modelib_model";
-    public const string RuntimeManifestKey = "modelib_runtime";
+    public const string ManifestKey = ModelPackValidator.ManifestKey;
+    public const string RuntimeManifestKey = ModelPackValidator.RuntimeManifestKey;
     private static readonly object Gate = new();
-    private static List<Package>? _packages;
-    private static List<RuntimeDef>? _runtimes;
+    private static List<ModelPackValidator.PackageManifest>? _packages;
+    private static List<ModelPackValidator.RuntimeManifest>? _runtimes;
     private static readonly List<string> Problems = new();
     private static readonly Dictionary<string, Running> ByRole = new(StringComparer.Ordinal);
     private static IntPtr _job;
 
     public static string UserModelsDir => Path.Combine(ModelibConfig.DataDir, "models");
-    public static string UserRuntimesDir => Path.Combine(ModelibConfig.DataDir, "runtimes");
-
-    public static string BundledScriptsDir
-    {
-        get
-        {
-            string? asmDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-            return string.IsNullOrEmpty(asmDir) ? "" : Path.Combine(asmDir, "scripts");
-        }
-    }
 
     public static IReadOnlyList<string> LoadProblems { get { lock (Gate) return Problems.ToList(); } }
 
-    /// <summary>Forces a fresh scan of user directories and loaded mods, then notifies <see cref="ModelibApi.ModelsChanged"/>.</summary>
+    /// <summary>Forces a fresh scan of the user models directory and loaded mods, then raises <see cref="ModelibApi.ModelsChanged"/>.</summary>
     public static void Reload()
     {
         lock (Gate)
@@ -99,11 +75,10 @@ internal static class ModelPackages
             _packages = new();
             _runtimes = new();
 
-            // 1. User directories first so locally imported / updated packs override older Workshop copies of the same id.
-            ScanUserDirectory(UserRuntimesDir, isRuntime: true);
-            ScanUserDirectory(UserModelsDir, isRuntime: false);
+            // 1. Pure weight packs in %APPDATA%/Modelib/models (override Workshop copies of the same id).
+            ScanUserModelsDirectory(UserModelsDir);
 
-            // 2. Loaded game mods (Workshop or mods/).
+            // 2. Loaded game mods (Workshop or mods/): both shared runtimes and model packages.
             foreach (var mod in ModManager.Mods)
             {
                 if (mod.state != ModLoadState.Loaded || string.IsNullOrEmpty(mod.path) || mod.manifest?.id is not { } modId) continue;
@@ -119,7 +94,7 @@ internal static class ModelPackages
                             || !doc.RootElement.TryGetProperty("id", out var mid) || mid.ValueKind != JsonValueKind.String || mid.GetString() != modId)
                             continue;
                         if (doc.RootElement.TryGetProperty(RuntimeManifestKey, out var rtDesc))
-                            TryAddRuntime(rtDesc, dir, file, "mod");
+                            TryAddRuntime(rtDesc, dir, file);
                         if (doc.RootElement.TryGetProperty(ManifestKey, out var modelDesc))
                             TryAddPackage(modelDesc, dir, file, "mod");
                     }
@@ -130,12 +105,12 @@ internal static class ModelPackages
         }
     }
 
-    private static void ScanUserDirectory(string rootDir, bool isRuntime)
+    private static void ScanUserModelsDirectory(string rootDir)
     {
         if (!Directory.Exists(rootDir)) return;
         foreach (string subDir in Directory.EnumerateDirectories(rootDir).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
         {
-            string preferred = Path.Combine(subDir, isRuntime ? "runtime.json" : "model.json");
+            string preferred = Path.Combine(subDir, "model.json");
             IEnumerable<string> candidates = File.Exists(preferred)
                 ? new[] { preferred }
                 : Directory.EnumerateFiles(subDir, "*.json").OrderBy(f => f, StringComparer.OrdinalIgnoreCase);
@@ -148,37 +123,30 @@ internal static class ModelPackages
                 using (doc)
                 {
                     if (doc.RootElement.ValueKind != JsonValueKind.Object) continue;
-                    string key = isRuntime ? RuntimeManifestKey : ManifestKey;
                     JsonElement desc;
-                    if (doc.RootElement.TryGetProperty(key, out var wrapped) && wrapped.ValueKind == JsonValueKind.Object)
+                    if (doc.RootElement.TryGetProperty(ManifestKey, out var wrapped) && wrapped.ValueKind == JsonValueKind.Object)
                         desc = wrapped;
-                    else if (Path.GetFileName(file).Equals(isRuntime ? "runtime.json" : "model.json", StringComparison.OrdinalIgnoreCase))
+                    else if (Path.GetFileName(file).Equals("model.json", StringComparison.OrdinalIgnoreCase))
                         desc = doc.RootElement;
                     else
                         continue;
 
-                    if (isRuntime) TryAddRuntime(desc, subDir, file, "user");
-                    else TryAddPackage(desc, subDir, file, "user");
+                    TryAddPackage(desc, subDir, file, "user");
                     break;
                 }
             }
         }
     }
 
-    private static void TryAddRuntime(JsonElement desc, string dir, string file, string source)
+    private static void TryAddRuntime(JsonElement desc, string dir, string file)
     {
         try
         {
-            var r = ParseRuntime(desc, dir, source);
+            var r = ModelPackValidator.ParseRuntime(desc, dir, "mod");
             if (_runtimes!.Any(x => x.Id == r.Id))
-            {
-                if (source == "mod" && _runtimes!.Any(x => x.Id == r.Id && x.Source == "user")) return; // user override wins quietly
                 Problems.Add($"{file}: 运行环境 id {r.Id} 重复，忽略");
-            }
             else
-            {
                 _runtimes!.Add(r);
-            }
         }
         catch (Exception ex) { Problems.Add($"{file}: {ex.Message}"); }  // fail-open: broken runtime listed in Problems, others still load
     }
@@ -187,10 +155,10 @@ internal static class ModelPackages
     {
         try
         {
-            var p = ParsePackage(desc, dir, source);
+            var p = ModelPackValidator.ParsePackage(desc, dir, source);
             if (_packages!.Any(x => x.Id == p.Id))
             {
-                if (source == "mod" && _packages!.Any(x => x.Id == p.Id && x.Source == "user")) return; // user override wins quietly
+                if (source == "mod" && _packages!.Any(x => x.Id == p.Id && x.Source == "user")) return; // user weight pack overrides Workshop copy
                 Problems.Add($"{file}: 模型 id {p.Id} 重复，忽略");
             }
             else
@@ -201,147 +169,86 @@ internal static class ModelPackages
         catch (Exception ex) { Problems.Add($"{file}: {ex.Message}"); }  // fail-open: broken package listed in Problems, others still load
     }
 
-    private static List<Package> Packages() { EnsureScanned(); lock (Gate) return _packages!; }
-    private static List<RuntimeDef> Runtimes() { EnsureScanned(); lock (Gate) return _runtimes!; }
+    private static List<ModelPackValidator.PackageManifest> Packages() { EnsureScanned(); lock (Gate) return _packages!; }
+    private static List<ModelPackValidator.RuntimeManifest> Runtimes() { EnsureScanned(); lock (Gate) return _runtimes!; }
 
-    private static RuntimeDef ParseRuntime(JsonElement r, string dir, string source)
-    {
-        if (r.ValueKind != JsonValueKind.Object) throw new ArgumentException($"{RuntimeManifestKey} 必须是对象");
-        string Str(string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s
-            ? s : throw new ArgumentException($"缺少字符串字段 {k}");
-        string? Opt(string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-        string[]? Arr(string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Array
-            ? v.EnumerateArray().Select(e => e.GetString() ?? throw new ArgumentException($"{k} 只能包含字符串")).ToArray() : null;
-        string[] command = Arr("command") is { Length: > 0 } c ? c : throw new ArgumentException("command 必须是非空数组");
-        return new RuntimeDef(Str("id"), Str("name"), Str("version"), command, Opt("description"), dir, source);
-    }
-
-    private static Package ParsePackage(JsonElement r, string dir, string source)
-    {
-        if (r.ValueKind != JsonValueKind.Object) throw new ArgumentException($"{ManifestKey} 必须是对象");
-        string Str(string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s
-            ? s : throw new ArgumentException($"缺少字符串字段 {k}");
-        string? Opt(string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-        string[]? Arr(string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Array
-            ? v.EnumerateArray().Select(e => e.GetString() ?? throw new ArgumentException($"{k} 只能包含字符串")).ToArray() : null;
-        string[] roles = Arr("roles") ?? (Opt("role") is { } one ? new[] { one } : throw new ArgumentException("缺少 roles"));
-        if (roles.Length == 0 || roles.Any(x => x is not ("play" or "advise")))
-            throw new ArgumentException($"roles 只能包含 play、advise，收到 {string.Join(",", roles)}");
-
-        string[]? command = Arr("command");
-        string? runtimeId = Opt("runtime");
-        string? weights = Opt("weights");
-        if ((command == null || command.Length == 0) && string.IsNullOrWhiteSpace(runtimeId))
-            throw new ArgumentException("必须提供非空 command 或 runtime 字段");
-
-        string? metaJson = r.TryGetProperty("meta", out var metaProp) && metaProp.ValueKind != JsonValueKind.Null
-            ? metaProp.GetRawText() : null;
-
-        return new Package(Str("id"), Str("name"), Str("version"), roles.Distinct().ToArray(),
-            command is { Length: > 0 } ? command : null, runtimeId, weights,
-            Arr("characters"), Opt("description"), dir, Opt("catalog"), metaJson, source);
-    }
-
-    /// <summary>
-    /// Imports a <c>.modelpack</c> or <c>.zip</c> archive into <see cref="UserModelsDir"/> (or <see cref="UserRuntimesDir"/>
-    /// if it carries a runtime manifest), stopping any running copy of the same id and hot-reloading the registry.
-    /// </summary>
+    /// <summary>Synchronous pure-weight <c>.modelpack</c> import (main thread).</summary>
     public static (bool Ok, string? Id, string? Error) ImportPack(string archivePath)
     {
-        if (string.IsNullOrWhiteSpace(archivePath) || !File.Exists(archivePath))
-            return (false, null, $"找不到文件：{archivePath}");
         string stageDir = Path.Combine(ModelibConfig.DataDir, "_import_" + Guid.NewGuid().ToString("N"));
         try
         {
-            Directory.CreateDirectory(stageDir);
-            string stageFull = Path.GetFullPath(stageDir) + Path.DirectorySeparatorChar;
-            using (var zip = ZipFile.OpenRead(archivePath))
-            {
-                foreach (var entry in zip.Entries)
-                {
-                    if (string.IsNullOrEmpty(entry.Name)) continue; // directory entry
-                    string dest = Path.GetFullPath(Path.Combine(stageDir, entry.FullName));
-                    if (!dest.StartsWith(stageFull, StringComparison.OrdinalIgnoreCase))
-                        return (false, null, $"压缩包内包含非法路径：{entry.FullName}");
-                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                    entry.ExtractToFile(dest, overwrite: true);
-                }
-            }
-
-            // Unwrap a single top-level directory if the archive was zipped as folder/...
-            string contentRoot = stageDir;
-            var topFiles = Directory.GetFiles(stageDir);
-            var topDirs = Directory.GetDirectories(stageDir);
-            if (topFiles.Length == 0 && topDirs.Length == 1)
-                contentRoot = topDirs[0];
-
-            // Locate and validate manifest
-            string? foundId = null;
-            bool isRuntime = false;
-            foreach (string file in Directory.EnumerateFiles(contentRoot, "*.json"))
-            {
-                try
-                {
-                    using var doc = JsonDocument.Parse(File.ReadAllText(file));
-                    if (doc.RootElement.ValueKind != JsonValueKind.Object) continue;
-                    if (doc.RootElement.TryGetProperty(ManifestKey, out var m) && m.ValueKind == JsonValueKind.Object)
-                    {
-                        foundId = ParsePackage(m, contentRoot, "user").Id;
-                        isRuntime = false;
-                        break;
-                    }
-                    if (doc.RootElement.TryGetProperty(RuntimeManifestKey, out var rt) && rt.ValueKind == JsonValueKind.Object)
-                    {
-                        foundId = ParseRuntime(rt, contentRoot, "user").Id;
-                        isRuntime = true;
-                        break;
-                    }
-                    string fname = Path.GetFileName(file);
-                    if (fname.Equals("model.json", StringComparison.OrdinalIgnoreCase))
-                    {
-                        foundId = ParsePackage(doc.RootElement, contentRoot, "user").Id;
-                        isRuntime = false;
-                        break;
-                    }
-                    if (fname.Equals("runtime.json", StringComparison.OrdinalIgnoreCase))
-                    {
-                        foundId = ParseRuntime(doc.RootElement, contentRoot, "user").Id;
-                        isRuntime = true;
-                        break;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    return (false, null, $"清单校验失败（{Path.GetFileName(file)}）：{ex.Message}");
-                }
-            }
-
-            if (string.IsNullOrWhiteSpace(foundId))
-                return (false, null, "压缩包里没有找到合法的 model.json / runtime.json 或 modelib_model 清单。");
-
-            string safeFolder = string.Concat(foundId.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.' ? c : '_'));
-            if (safeFolder is "." or ".." or "") safeFolder = "pack_" + Guid.NewGuid().ToString("N")[..8];
-
-            if (!isRuntime) Stop(foundId);
-            string targetParent = isRuntime ? UserRuntimesDir : UserModelsDir;
-            Directory.CreateDirectory(targetParent);
-            string targetDir = Path.Combine(targetParent, safeFolder);
-            if (Directory.Exists(targetDir)) Directory.Delete(targetDir, recursive: true);
-            Directory.Move(contentRoot, targetDir);
-
-            Reload();
-            Log.Info($"[Modelib] imported {(isRuntime ? "runtime" : "model")} {foundId} to {targetDir}");
-            return (true, foundId, null);
+            var staged = ModelPackValidator.StageAndValidateUserArchive(archivePath, stageDir);
+            return FinalizeStagedImportOnMainThread(staged);
         }
         catch (Exception ex)
         {
-            return (false, null, $"导入失败：{ex.Message}");
+            return (false, null, ex.Message);
         }
         finally
         {
-            try { if (Directory.Exists(stageDir)) Directory.Delete(stageDir, recursive: true); }
-            catch (Exception) { }  // fail-open: temp staging cleanup failure must not mask import result
+            CleanupStageDir(stageDir);
         }
+    }
+
+    /// <summary>
+    /// Asynchronous pure-weight <c>.modelpack</c> import: extracts and validates on a background thread so the game never
+    /// stutters, then swaps the folder, reloads the registry, and runs <paramref name="onComplete"/> on the main thread.
+    /// </summary>
+    public static void ImportPackAsync(string archivePath, Action<bool, string?, string?> onComplete)
+    {
+        string stageDir = Path.Combine(ModelibConfig.DataDir, "_import_" + Guid.NewGuid().ToString("N"));
+        _ = Task.Run(() =>
+        {
+            ModelPackValidator.StagedPack? staged = null;
+            string? stageErr = null;
+            try
+            {
+                staged = ModelPackValidator.StageAndValidateUserArchive(archivePath, stageDir);
+            }
+            catch (Exception ex)
+            {
+                stageErr = ex.Message;
+                CleanupStageDir(stageDir);
+            }
+
+            MainThreadDispatcher.EnqueueAsync(0, "import-modelpack", () =>
+            {
+                try
+                {
+                    var (ok, id, err) = staged != null ? FinalizeStagedImportOnMainThread(staged) : (false, (string?)null, stageErr);
+                    try { onComplete(ok, id, err); }
+                    catch (Exception cbEx) { Log.Error($"[Modelib] ImportModelPackAsync callback threw: {cbEx}"); }  // fail-open: subscriber exception logged
+                }
+                finally
+                {
+                    if (staged != null) CleanupStageDir(stageDir);
+                }
+                return Task.FromResult(true);
+            }, isMutating: false);
+        });
+    }
+
+    private static (bool Ok, string? Id, string? Error) FinalizeStagedImportOnMainThread(ModelPackValidator.StagedPack staged)
+    {
+        try
+        {
+            Stop(staged.Id);
+            string targetDir = ModelPackValidator.CommitStagedPack(staged, UserModelsDir);
+            Reload();
+            Log.Info($"[Modelib] imported weight pack {staged.Id} to {targetDir}");
+            return (true, staged.Id, null);
+        }
+        catch (Exception ex)
+        {
+            return (false, null, ex.Message);
+        }
+    }
+
+    private static void CleanupStageDir(string stageDir)
+    {
+        try { if (Directory.Exists(stageDir)) Directory.Delete(stageDir, recursive: true); }
+        catch (Exception) { }  // fail-open: temp staging cleanup failure must not mask import result
     }
 
     public static IReadOnlyList<ModelibModelInfo> List()
@@ -357,7 +264,7 @@ internal static class ModelPackages
     {
         var rts = Runtimes();
         lock (Gate)
-            return rts.Select(r => new ModelibRuntimeInfo(r.Id, r.Name, r.Version, r.Description, r.Dir, r.Source)).ToList();
+            return rts.Select(r => new ModelibRuntimeInfo(r.Id, r.Name, r.Version, r.Description, r.Dir)).ToList();
     }
 
     public static string? RunningId(string role)
@@ -366,43 +273,68 @@ internal static class ModelPackages
             return ByRole.TryGetValue(role, out var run) && !run.Process.HasExited ? run.Package.Id : null;
     }
 
-    /// <summary>Starts a package (stopping whatever runs in its roles). Returns null on success, else why not.</summary>
-    public static string? Start(string id, string? character = null)
+    /// <summary>
+    /// Starts a package. When <paramref name="onlyRole"/> is given, validates that the package supports that role and
+    /// isolates replacement to that role whenever another role is occupied by a different running model (so asking a
+    /// specific model for advice never kills a running <c>play</c> model).
+    /// </summary>
+    public static string? Start(string id, string? character = null, string? onlyRole = null)
     {
         var pkg = Packages().FirstOrDefault(p => p.Id == id);
         if (pkg == null) return $"没有 id 为 {id} 的模型包";
+        if (onlyRole != null && !pkg.Roles.Contains(onlyRole))
+            return $"模型包 {id} 不支持 {onlyRole}";
         if (BridgeServer.Port == 0) return $"Modelib 没能打开本机端口（{BridgeServer.UnrecoverableFault}），模型包连不上";
         if (!pkg.Fits(character))
             return $"模型包 {id} 不适用于角色 {character}（适用：{string.Join("、", pkg.Characters!)}）";
 
-        RuntimeDef? runtime = null;
+        ModelPackValidator.RuntimeManifest? runtime = null;
         if (pkg.Command == null)
         {
             runtime = Runtimes().FirstOrDefault(r => string.Equals(r.Id, pkg.RuntimeId, StringComparison.Ordinal));
             if (runtime == null)
-                return $"模型包 {id} 需要共享运行环境 \"{pkg.RuntimeId}\"，请先安装对应的 Runtime 包";
+                return $"模型包 {id} 需要共享运行环境 \"{pkg.RuntimeId}\"，请先安装对应的 Runtime mod";
         }
 
+        bool detachOldAdvisor = false;
         lock (Gate)
         {
-            if (pkg.Roles.All(r => ByRole.TryGetValue(r, out var cur) && cur.Package.Id == id && !cur.Process.HasExited)) return null;
-            foreach (var role in pkg.Roles) StopLocked(role);
-            if (pkg.Catalog != null && !LiveHooks.CatalogLoaded)
-                LiveHooks.TryLoadCatalog(Path.GetFullPath(Path.Combine(pkg.Dir, pkg.Catalog)));
+            string[] rolesToBind;
+            if (onlyRole != null)
+            {
+                if (ByRole.TryGetValue(onlyRole, out var existing) && existing.Package.Id == id && !existing.Process.HasExited)
+                    return null;
+                bool otherRoleBusy = pkg.Roles.Any(r => r != onlyRole && ByRole.TryGetValue(r, out var other) && !other.Process.HasExited && other.Package.Id != id);
+                rolesToBind = otherRoleBusy ? new[] { onlyRole } : pkg.Roles;
+            }
+            else
+            {
+                if (pkg.Roles.All(r => ByRole.TryGetValue(r, out var cur) && cur.Package.Id == id && !cur.Process.HasExited))
+                    return null;
+                rolesToBind = pkg.Roles;
+            }
+
+            string? weightFullPath = null;
+            if (!string.IsNullOrWhiteSpace(pkg.Weights))
+            {
+                try { weightFullPath = ModelPackValidator.ResolveContainedPath(pkg.Dir, pkg.Weights, "weights"); }
+                catch (Exception ex) { return $"模型包 {id} 权重路径非法：{ex.Message}"; }
+                if (!File.Exists(weightFullPath))
+                    return $"模型包 {id} 缺少权重文件：{pkg.Weights}";
+            }
+
+            string? catalogFullPath = null;
+            if (!string.IsNullOrWhiteSpace(pkg.Catalog))
+            {
+                try { catalogFullPath = ModelPackValidator.ResolveContainedPath(pkg.Dir, pkg.Catalog, "catalog"); }
+                catch (Exception ex) { return $"模型包 {id} catalog 路径非法：{ex.Message}"; }
+            }
 
             string[] cmdTemplate = runtime != null ? runtime.Command : pkg.Command!;
             string baseDir = runtime != null ? runtime.Dir : pkg.Dir;
             string program = cmdTemplate[0];
             string local = Path.GetFullPath(Path.Combine(baseDir, program));
             if (File.Exists(local)) program = local;
-
-            string? weightFullPath = null;
-            if (!string.IsNullOrWhiteSpace(pkg.Weights))
-            {
-                weightFullPath = Path.GetFullPath(Path.Combine(pkg.Dir, pkg.Weights));
-                if (!File.Exists(weightFullPath))
-                    return $"模型包 {id} 缺少权重文件：{pkg.Weights}";
-            }
 
             if (TestSpeed.Competition)
             {
@@ -429,7 +361,15 @@ internal static class ModelPackages
                 }
             }
 
-            string scriptsDir = BundledScriptsDir;
+            // Stop only the roles this new launch will take over; if an older process stays alive for "play" while we
+            // take over "advise", detach its advisor registration so the new advisor can connect cleanly.
+            if (rolesToBind.Contains("advise") && ByRole.TryGetValue("advise", out var prevAdv) && !prevAdv.Process.HasExited)
+                detachOldAdvisor = true;
+            foreach (var role in rolesToBind) StopLocked(role);
+
+            if (catalogFullPath != null && !LiveHooks.CatalogLoaded)
+                LiveHooks.TryLoadCatalog(catalogFullPath);
+
             var psi = new ProcessStartInfo(program)
             {
                 WorkingDirectory = pkg.Dir,
@@ -446,8 +386,7 @@ internal static class ModelPackages
                     .Replace("{port}", BridgeServer.Port.ToString())
                     .Replace("{host}", "127.0.0.1")
                     .Replace("{weights}", weightFullPath ?? "")
-                    .Replace("{model_dir}", pkg.Dir)
-                    .Replace("{scripts_dir}", scriptsDir));
+                    .Replace("{model_dir}", pkg.Dir));
             }
             if (runtime != null && weightFullPath != null && !hasWeightsPlaceholder)
             {
@@ -458,16 +397,15 @@ internal static class ModelPackages
             psi.Environment["MODELIB_PORT"] = BridgeServer.Port.ToString();
             psi.Environment["MODELIB_HOST"] = "127.0.0.1";
             psi.Environment["MODELIB_MODEL_ID"] = pkg.Id;
-            psi.Environment["MODELIB_MODEL_ROLES"] = string.Join(",", pkg.Roles);
+            psi.Environment["MODELIB_MODEL_ROLES"] = string.Join(",", rolesToBind);
             psi.Environment["MODELIB_MODEL_DIR"] = pkg.Dir;
             if (weightFullPath != null) psi.Environment["MODELIB_WEIGHTS"] = weightFullPath;
             if (runtime != null) psi.Environment["MODELIB_RUNTIME_DIR"] = runtime.Dir;
-            if (!string.IsNullOrEmpty(scriptsDir) && Directory.Exists(scriptsDir))
-                psi.Environment["MODELIB_SCRIPTS_DIR"] = scriptsDir;
 
             string logDir = Path.Combine(ModelibConfig.DataDir, "logs");
             Directory.CreateDirectory(logDir);
-            var log = new StreamWriter(Path.Combine(logDir, pkg.Id + ".log"), append: false) { AutoFlush = true };
+            string logSuffix = rolesToBind.Length == 1 && pkg.Roles.Length > 1 ? $".{rolesToBind[0]}" : "";
+            var log = new StreamWriter(Path.Combine(logDir, pkg.Id + logSuffix + ".log"), append: false) { AutoFlush = true };
             var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
             proc.OutputDataReceived += (_, e) => { if (e.Data != null) lock (log) log.WriteLine(e.Data); };
             proc.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (log) log.WriteLine(e.Data); };
@@ -487,10 +425,13 @@ internal static class ModelPackages
             proc.BeginOutputReadLine();
             proc.BeginErrorReadLine();
             var run = new Running { Package = pkg, Process = proc };
-            foreach (var role in pkg.Roles) ByRole[role] = run;
-            Log.Info($"[Modelib] started model {pkg.Id} ({string.Join("+", pkg.Roles)}{(runtime != null ? $", runtime={runtime.Id}" : "")}): {program} (pid {proc.Id}).");
-            return null;
+            foreach (var role in rolesToBind) ByRole[role] = run;
+            Log.Info($"[Modelib] started model {pkg.Id} ({string.Join("+", rolesToBind)}{(runtime != null ? $", runtime={runtime.Id}" : "")}): {program} (pid {proc.Id}).");
         }
+
+        if (detachOldAdvisor)
+            AdviceBroker.DetachAdvisorForSwitch();
+        return null;
     }
 
     private static string Sha256File(string path)
@@ -517,8 +458,8 @@ internal static class ModelPackages
 
     /// <summary>
     /// Makes sure a package serving <paramref name="role"/> runs (main thread): keeps the running one if it fits,
-    /// else starts the configured one (config "model" / "advise_model") or the first enabled package that fits.
-    /// Returns null when one runs, else why not.
+    /// else starts <paramref name="preferredModelId"/> (if given), the configured one, or the first enabled package that fits.
+    /// Role-scoped: never stops a different model currently serving another role.
     /// </summary>
     public static string? EnsureRole(string role, string? character, string? preferredModelId = null)
     {
@@ -530,7 +471,7 @@ internal static class ModelPackages
             var explicitPick = pkgs.FirstOrDefault(p => p.Id == preferredModelId);
             if (explicitPick == null) return $"指定的模型 {preferredModelId} 不存在";
             if (!explicitPick.Roles.Contains(role)) return $"模型包 {explicitPick.Id} 不支持 {role}";
-            return Start(explicitPick.Id, role == "play" ? character : null);
+            return Start(explicitPick.Id, character, onlyRole: role);
         }
 
         if (running != null && pkgs.First(p => p.Id == running).Fits(character)) return null;
@@ -541,7 +482,7 @@ internal static class ModelPackages
         if (pick == null)
             return configured != null ? $"配置里的模型 {configured} 不存在" : $"没有启用的模型包能做 {role}{(character != null ? $"（角色 {character}）" : "")}";
         if (!pick.Roles.Contains(role)) return $"模型包 {pick.Id} 不支持 {role}";
-        return Start(pick.Id, role == "play" ? character : null);
+        return Start(pick.Id, character, onlyRole: role);
     }
 
     private static string? ConfiguredId(string role, string? character)
