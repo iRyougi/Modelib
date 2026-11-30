@@ -12,7 +12,7 @@ Modelib 是《杀戮尖塔2》（Slay the Spire 2）的一个 mod，用来把各
 
 ## 现状
 
-- 游戏版本：v0.114.0（public-beta）。桥版本 0.6.0，协议 `modelib/1`，候选描述符 v1，可见局面 `visible_state/1`，C# 接口 `ModelibApi` 0.2.0（预览）。
+- 游戏版本：v0.114.0（public-beta）。桥版本 0.7.0，协议 `modelib/1`，候选描述符 v1，可见局面 `visible_state/1`，C# 接口 `ModelibApi` 0.2.0（预览）。
 - 平台：Windows 10/11 x64、macOS（Apple Silicon 与 Intel）。
 - 角色：六个角色都能开局（`DEFECT`、`REGENT`、`SILENT`、`FOOL`、`IRONCLAD`、`NECROBINDER`），只支持单人标准模式整局。
 - 验证：AlphaDefect 格式 19–29 在真实客户端里与 AlphaDefect 的 headless 参照引擎逐帧对拍过，帧逐字节一致（19、20、23、27、28 用公开权重跑整局，其余格式用随机动作跑）。
@@ -26,7 +26,7 @@ Modelib 有两种运行模式（详见 [`docs/INTEGRATION.md`](docs/INTEGRATION.
 
 前置条件：自有正版游戏 v0.114.0、.NET 9.0 SDK、Python 3.10+；隔离模式在 Windows 上另需 PowerShell 7.2+（`pwsh`）。
 
-**AlphaDefect 的 `catalog/` 是可选的**：只有 `alphadefect` 适配器和 `auto_relics`（自动拿无负面遗物）要用它，`none` 适配器加 `visible_state` 不需要。这些表由游戏数据派生，不在 MIT 范围内，不随本仓库分发；要用时从你自己检出的 [AlphaDefect-Public](https://github.com/hmty-CHEN/AlphaDefect-Public) `f77831b` 里取 `game-v0.114.0/engine/catalog`（见下面的"使用 AlphaDefect 适配器"）。
+AlphaDefect 适配器和 `auto_relics`（自动拿无负面遗物）要用的 catalog（词表、别名表、无负面遗物表）已随 Modelib 附带，经 AlphaDefect 作者许可分发，不用另外准备。
 
 ### 正式客户端模式
 
@@ -80,27 +80,14 @@ python3 examples/random_agent.py --seed MYSEED01 --character SILENT
 
 ### 使用 AlphaDefect 适配器
 
-hello 里选 `{"id":"alphadefect","obs_format":N}`（N 为 19–29，不填按角色取默认）。编码源码已按原样放在 [`vendor/alphadefect/`](vendor/alphadefect/)（MIT）；catalog 要自己准备。Windows 上 AlphaDefect-Public 有带冒号的文件名，无法整库检出，只导出这一个目录：
-
-```powershell
-git -c core.protectNTFS=false clone --no-checkout https://github.com/hmty-CHEN/AlphaDefect-Public.git ad-src
-git -C ad-src -c core.protectNTFS=false archive --format=tar f77831b game-v0.114.0 -o ad.tar
-New-Item -ItemType Directory -Force alphadefect-public | Out-Null; tar -xf ad.tar -C alphadefect-public
-$env:MODELIB_AD_CATALOG_DIR = (Resolve-Path alphadefect-public\game-v0.114.0\engine\catalog).Path
-```
-
-macOS：`git clone https://github.com/hmty-CHEN/AlphaDefect-Public.git && git -C AlphaDefect-Public checkout f77831b`，再把 `MODELIB_AD_CATALOG_DIR` 指到 `AlphaDefect-Public/game-v0.114.0/engine/catalog`。从 Steam 启动游戏时设不了环境变量，改写配置文件 `%APPDATA%\Modelib\config.json`：`{"catalog_dir": "D:/alphadefect-public/game-v0.114.0/engine/catalog"}`。
-
-### 让模型帮你打：模型包 + Modelib Autoplay
-
-装三个 mod：Modelib、一个模型包（模型做成的 mod）、[`autoplay/`](autoplay) 里的 **Modelib Autoplay**。进游戏开局后按 **F8**，模型接管这一局；再按 F8 收回控制。只装模型包不装 Autoplay 时，模型不会自己开始打，只在有提示类 mod 要建议时才启动。做模型包见 [`docs/INTEGRATION.md`](docs/INTEGRATION.md) §9。
+hello 里选 `{"id":"alphadefect"}`，需要时加 `"obs_format": N`（N 为 19–29，不填按角色取默认）。编码源码按原样放在 [`vendor/alphadefect/`](vendor/alphadefect/)（MIT），catalog 随 mod 附带，不用任何设置。
 
 ## 环境变量
 
 | 变量 | 用途 | 默认 |
 |---|---|---|
 | `MODELIB_PORT` | 本机控制端口（也可写在配置文件的 `port`） | `8765` |
-| `MODELIB_AD_CATALOG_DIR` | AlphaDefect `catalog/` 目录，只读、可选（也可写在配置文件的 `catalog_dir`） | `~/workspace/sts2-ai-artifacts/alphadefect-public/game-v0.114.0/engine/catalog` |
+| `MODELIB_AD_CATALOG_DIR` | 改用另一份 AlphaDefect catalog（也可写在配置文件的 `catalog_dir`） | 随 mod 附带的 `mods/Modelib/catalog/` |
 | `MODELIB_AD_NO_FIX113` | `1` 时关闭 AlphaDefect 编码器的 v0.113.0 观测修正（按进程生效，换取值要重启客户端） | 未设置（修正打开） |
 | `MODELIB_COMPETITION` | `1` 为比赛模式：拒绝一切测试加速；插件只在 sha256 列入 `MODELIB_ADAPTER_SHA256` 时加载 | 未设置 |
 | `MODELIB_ADAPTER_SHA256` | 比赛模式下允许加载的插件 sha256（逗号分隔） | 空 |

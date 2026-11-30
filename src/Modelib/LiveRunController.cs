@@ -448,6 +448,12 @@ internal static class LiveRunController
         _autoRoomTask = null;
     }
 
+    /// <summary>
+    /// Error for a step whose session was released meanwhile (release, ModelibApi.CancelPlay / Release, the player's F8).
+    /// Drivers recognise the fixed prefix "控制已交还玩家" and stop without abandoning the run.
+    /// </summary>
+    public const string ControlReturnedMessage = "控制已交还玩家（release / F8）：这一步没有下一帧，对局保持原样；要继续请重新 attach。";
+
     /// <summary>For the in-game status line: is a model controlling a run right now?</summary>
     public static bool ModelInControl => _session != null;
 
@@ -456,6 +462,8 @@ internal static class LiveRunController
         if (!NGame.IsMainThread())
             throw new InvalidOperationException("StepOnMainThreadAsync 必须在主线程调用。");
 
+        if (_session == null && RunManager.Instance.IsInProgress)
+            throw new InvalidOperationException(ControlReturnedMessage);
         if (_session == null || _currentDecision == null)
             throw new InvalidOperationException("尚未 reset，无法执行 step。");
 
@@ -649,6 +657,8 @@ internal static class LiveRunController
             await MainThreadDispatcher.NextFrameAsync();
         }
 
+        if (!ReferenceEquals(session, _session))
+            throw new InvalidOperationException(ControlReturnedMessage);
         var encoder = _encoder ?? throw new InvalidOperationException("尚未经 hello 选定观测适配器，无法取帧。");
         var (builtDecision, headerBytes, adapterBytes) = BuildFrameCore(
             session, settledKind, settledReason, settledScreenNode, tag, encoder, _visibleState,

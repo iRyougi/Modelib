@@ -529,6 +529,7 @@ install_live() {
   mkdir -p "$MOD_DIR"
   rm -f "$MOD_DIR/Modelib.dll" "$MOD_DIR/Modelib.json"
   cp "$BUILD_OUT/Modelib.dll" "$MOD_DIR/Modelib.dll"
+  if [[ -d "$BUILD_OUT/catalog" ]]; then mkdir -p "$MOD_DIR/catalog" && cp "$BUILD_OUT"/catalog/*.txt "$MOD_DIR/catalog/"; fi
   cp "$BUILD_OUT/Modelib.json" "$MOD_DIR/Modelib.json"
   echo "Installed Modelib mod into $MOD_DIR"
   # The bridge was called LiveBridge until 2026-11-29: drop the two files install used to write; anything else fails closed.

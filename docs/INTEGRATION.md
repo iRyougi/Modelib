@@ -167,7 +167,7 @@ Modelib 本身不带任何界面元素。
   - `roles`：这个模型能做什么，`play`（接管并打）、`advise`（给建议），可以都写。同一个进程同时服务它写的所有用途。旧的 `"role": "play"` 写法仍然认。
   - `command`：第一项是模型包目录里的程序（目录里找不到时按 PATH 查找），参数里可以用 `{port}`、`{host}`。
   - `characters`：可选，写了就只用于这些角色。
-  - `catalog`：可选，包内一个 AlphaDefect catalog 目录。Modelib 自己没配置 catalog 时就用这一份，玩家不用做任何设置。catalog 是游戏派生数据、不在 MIT 范围内，公开发布的包要不要带，由包的作者自己判断。
+  - `catalog`：可选，包内一个 AlphaDefect catalog 目录。Modelib 0.7.0 起自带 catalog，一般用不到；只在 Modelib 找不到 catalog 时作为后备。
   - 不要另外放一个描述用的 `.json` 文件：游戏会把 mod 文件夹里的每个 `.json` 都当成 mod 清单来读。
 - 运行程序和权重。最好打包成不依赖本机环境的程序（例如 Python 模型用 PyInstaller 打包），这样玩家不用装 Python。启动时游戏日志会出现一条"没有加载 DLL 或 PCK"的警告，属于正常现象。
 
@@ -199,7 +199,7 @@ Modelib 本身不带任何界面元素。
 | `正式客户端模式不提供 …` | 在玩家自己的游戏里请求了 `unlock_all` 或 `test_speed` |
 | `这份存档的 … 只解锁到进阶 …` | 正式客户端模式下请求的进阶超过存档已解锁的等级 |
 | `没有进行中的对局可接管` | `attach` 时不在对局里 |
-| `auto_relics 需要 AlphaDefect 的 catalog` | 没有 catalog 时请求了 `auto_relics: true` |
+| `auto_relics 需要 AlphaDefect 的 catalog` | catalog 被删掉或 `MODELIB_AD_CATALOG_DIR` 指向了不存在的目录时请求了 `auto_relics: true` |
 | `已有建议连接 #…` | 已经有一个以 `advise` 能力连着的连接 |
 | `未知或已结束的 request_id` | 回答的请求已经超时，或者 `request_id` 写错了 |
 | `未知能力: …` / `不支持: …` | 拼错能力名，或请求了被禁的能力 |

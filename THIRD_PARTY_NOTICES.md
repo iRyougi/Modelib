@@ -9,9 +9,10 @@
 `AgentCardSelector.cs`, `FakeScreens.cs`, `HeadlessFixes.cs`, `GameShim.cs`).
 License: MIT, Copyright (c) 2026 Qiyue Chen. The full text is in [`vendor/alphadefect/LICENSE`](vendor/alphadefect/LICENSE).
 
-Not included: AlphaDefect-Public's `engine/catalog/` (`vocab.txt`, `aliases.txt`, `no_downside_relics.txt`,
-`catalog.json`). Its `NOTICE.md` states these list entity IDs and numbers derived from the game's data and are not
-covered by the MIT license. Modelib reads them at run time from your own checkout (`MODELIB_AD_CATALOG_DIR`).
+`vendor/alphadefect/engine/catalog/` (`vocab.txt`, `aliases.txt`, `no_downside_relics.txt`, also shipped in
+`mods/Modelib/catalog/`) comes from the same commit and is redistributed with the AlphaDefect author's permission.
+Its `NOTICE.md` states these files list entity IDs and numbers derived from the game's data and are not covered by
+the MIT license: they are not relicensed under MIT here. `catalog.json` is not included.
 
 ## Game assemblies
 

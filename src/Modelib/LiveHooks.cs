@@ -248,6 +248,7 @@ internal static class LiveHooks
         RewardsFlow.LoadNoDownside(Path.Combine(catalogDir, "no_downside_relics.txt"));
         CatalogLoaded = true;
         CatalogProblem = null;
+        Log.Info($"[Modelib] AlphaDefect catalog: {catalogDir} (vocab {Vocab.Count}).");
         return true;
     }
 
@@ -256,6 +257,11 @@ internal static class LiveHooks
         string? envDir = ModelibConfig.Get("MODELIB_AD_CATALOG_DIR", "catalog_dir");
         if (!string.IsNullOrWhiteSpace(envDir) && Directory.Exists(envDir))
             return Path.GetFullPath(envDir);
+
+        // Shipped with the mod (mods/Modelib/catalog/), redistributed with the AlphaDefect author's permission.
+        string? modDir = Path.GetDirectoryName(typeof(LiveHooks).Assembly.Location);
+        if (!string.IsNullOrEmpty(modDir) && File.Exists(Path.Combine(modDir, "catalog", "vocab.txt")))
+            return Path.Combine(modDir, "catalog");
 
         string home = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
         if (!string.IsNullOrWhiteSpace(home))

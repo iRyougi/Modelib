@@ -23,7 +23,7 @@ namespace Modelib;
 /// </summary>
 internal static class BridgeServer
 {
-    public const string BridgeVersion = "0.6.0";
+    public const string BridgeVersion = "0.7.0";
     public const string ExpectedGameVersion = "v0.114.0";
     public const string ReferenceEngineCommit = "f77831b";
     public const int DefaultPort = 8765;
@@ -600,8 +600,10 @@ internal static class BridgeServer
             // 2. Run serialized cleanup on main thread after old continuations have exited
             var cleanupHandle = MainThreadDispatcher.EnqueueAsync(0, $"disconnect-cleanup#{connId}", async () =>
             {
-                // Isolated: abandon the run (the next driver resets). Client: keep the player's run; it can be re-attached.
-                await LiveRunController.AbortAndCleanupOnDisconnectAsync(throwOnError: true, keepRun: !ModelibMode.Isolated);
+                // Isolated: abandon the run the driver was controlling (the next driver resets). Client: keep the player's run.
+                // A run the player has taken back (release / F8) is theirs: never abandon it, whatever the mode.
+                await LiveRunController.AbortAndCleanupOnDisconnectAsync(throwOnError: true,
+                    keepRun: !ModelibMode.Isolated || !LiveRunController.ModelInControl);
                 return true;
             });
             MainThreadDispatcher.WaitForHandle(cleanupHandle, 15_000, cancelOnTimeout: true);

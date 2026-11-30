@@ -504,6 +504,11 @@ function Invoke-Install {
     $null = New-Item -ItemType Directory -Force -Path $ModDir
     Copy-Item -LiteralPath $dll -Destination (Join-Path $ModDir 'Modelib.dll') -Force
     Copy-Item -LiteralPath $json -Destination (Join-Path $ModDir 'Modelib.json') -Force
+    $catalogOut = Join-Path $BuildOut 'catalog'
+    if (Test-Path -LiteralPath $catalogOut) {
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $ModDir 'catalog')
+        Copy-Item -Path (Join-Path $catalogOut '*.txt') -Destination (Join-Path $ModDir 'catalog') -Force
+    }
     Write-Output "Installed Modelib mod into $ModDir"
     Remove-LegacyMod
 
