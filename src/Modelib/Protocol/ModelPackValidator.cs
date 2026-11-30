@@ -5,9 +5,10 @@ namespace Modelib.Protocol;
 
 /// <summary>
 /// Pure manifest parsing, path containment, and <c>.modelpack</c> archive validation (no game or Godot types, linked by Modelib.Tests).
-/// <para>Security boundary: executable commands (<c>"command"</c>) and shared runtimes (<c>"modelib_runtime"</c>) are accepted
-/// ONLY from enabled game mods (<c>source == "mod"</c>). User directories and imported archives (<c>source == "user"</c>)
-/// accept pure weight packs ONLY (<c>"runtime"</c> + <c>"weights"</c>, no <c>"command"</c>, data-file extension allowlist).</para>
+/// <para>Security boundary: executable commands (<c>"command"</c>), script entries (<c>"entry"</c>), and shared runtimes
+/// (<c>"modelib_runtime"</c>) are accepted ONLY from enabled game mods (<c>source == "mod"</c>). User directories and
+/// imported archives (<c>source == "user"</c>) accept pure weight packs ONLY (<c>"runtime"</c> + <c>"weights"</c>, no
+/// <c>"command"</c> or <c>"entry"</c>, data-file extension allowlist).</para>
 /// </summary>
 public static class ModelPackValidator
 {
@@ -17,7 +18,7 @@ public static class ModelPackValidator
     /// <summary>Safe data/documentation extensions permitted inside an imported <c>.modelpack</c> / <c>.zip</c> weight pack.</summary>
     public static readonly IReadOnlySet<string> AllowedUserPackExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        ".json", ".pt", ".pth", ".safetensors", ".onnx", ".bin", ".txt", ".md", ".png", ".jpg", ".jpeg", ".webp",
+        ".json", ".pt", ".pth", ".safetensors", ".onnx", ".bin", ".npz", ".txt", ".md", ".png", ".jpg", ".jpeg", ".webp",
     };
 
     private static readonly IReadOnlySet<string> AllowedExtensionlessNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -26,11 +27,13 @@ public static class ModelPackValidator
     };
 
     public sealed record RuntimeManifest(
-        string Id, string Name, string Version, string[] Command, string? Description, string Dir, string Source);
+        string Id, string Name, string Version, string[] Command, string? Description, string Dir, string Source,
+        string? WorkshopId = null);
 
     public sealed record PackageManifest(
         string Id, string Name, string Version, string[] Roles, string[]? Command, string? RuntimeId, string? Weights,
-        string[]? Characters, string? Description, string Dir, string? Catalog, string? MetaJson, string Source)
+        string[]? Characters, string? Description, string Dir, string? Catalog, string? MetaJson, string Source,
+        string? Entry = null, string? RuntimeWorkshopId = null)
     {
         public bool Fits(string? character) =>
             character == null || Characters is not { Length: > 0 } c || c.Contains(character, StringComparer.OrdinalIgnoreCase);
@@ -56,6 +59,18 @@ public static class ModelPackValidator
         return full;
     }
 
+    /// <summary>Validates a Steam Workshop item id (1-20 ASCII digits) so it is safe to embed in steam:// URLs.</summary>
+    public static string? ParseWorkshopId(JsonElement r, string key)
+    {
+        if (!r.TryGetProperty(key, out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        if (v.ValueKind != JsonValueKind.String) throw new ArgumentException($"{key} 必须是数字字符串。");
+        string s = v.GetString()!.Trim();
+        if (s.Length == 0) return null;
+        if (s.Length > 20 || !s.All(char.IsAsciiDigit))
+            throw new ArgumentException($"{key} 只能包含 1-20 位数字：{s}");
+        return s;
+    }
+
     public static bool IsAllowedUserPackFile(string entryFileName)
     {
         string ext = Path.GetExtension(entryFileName);
@@ -72,7 +87,8 @@ public static class ModelPackValidator
             throw new ArgumentException($"{RuntimeManifestKey} 必须是对象");
 
         string[] command = Arr(r, "command") is { Length: > 0 } c ? c : throw new ArgumentException("command 必须是非空数组");
-        return new RuntimeManifest(Str(r, "id"), Str(r, "name"), Str(r, "version"), command, Opt(r, "description"), dir, source);
+        return new RuntimeManifest(Str(r, "id"), Str(r, "name"), Str(r, "version"), command, Opt(r, "description"), dir, source,
+            ParseWorkshopId(r, "workshop_id"));
     }
 
     public static PackageManifest ParsePackage(JsonElement r, string dir, string source)
@@ -85,26 +101,33 @@ public static class ModelPackValidator
             throw new ArgumentException($"roles 只能包含 play、advise，收到 {string.Join(",", roles)}");
 
         bool hasCommandProp = r.TryGetProperty("command", out var cmdProp) && cmdProp.ValueKind != JsonValueKind.Null;
-        if (string.Equals(source, "user", StringComparison.Ordinal) && hasCommandProp)
-            throw new ArgumentException("用户目录与导入的模型包只允许纯权重数据（runtime + weights），禁止包含 command 可执行配置。");
+        bool hasEntryProp = r.TryGetProperty("entry", out var entryProp) && entryProp.ValueKind != JsonValueKind.Null;
+        if (string.Equals(source, "user", StringComparison.Ordinal) && (hasCommandProp || hasEntryProp))
+            throw new ArgumentException("用户目录与导入的模型包只允许纯权重数据（runtime + weights），禁止包含 command 或 entry 脚本配置。");
 
         string[]? command = Arr(r, "command");
         string? runtimeId = Opt(r, "runtime");
         string? weights = Opt(r, "weights");
+        string? entry = Opt(r, "entry");
         string? catalog = Opt(r, "catalog");
+        string? runtimeWorkshopId = ParseWorkshopId(r, "runtime_workshop_id");
 
         if (string.Equals(source, "user", StringComparison.Ordinal))
         {
             if (string.IsNullOrWhiteSpace(runtimeId) || string.IsNullOrWhiteSpace(weights))
                 throw new ArgumentException("纯权重模型包必须同时声明 runtime 与 weights 字段。");
         }
-        else if ((command == null || command.Length == 0) && string.IsNullOrWhiteSpace(runtimeId))
+        else
         {
-            throw new ArgumentException("必须提供非空 command 或 runtime 字段");
+            if ((command == null || command.Length == 0) && string.IsNullOrWhiteSpace(runtimeId))
+                throw new ArgumentException("必须提供非空 command 或 runtime 字段");
+            if (!string.IsNullOrWhiteSpace(runtimeId) && string.IsNullOrWhiteSpace(weights) && string.IsNullOrWhiteSpace(entry))
+                throw new ArgumentException("使用共享 runtime 的模型包至少需要提供 weights 或 entry 中的一项。");
         }
 
-        // Enforce intra-package containment on weights and catalog for ALL sources.
+        // Enforce intra-package containment on weights, entry, and catalog for ALL sources.
         if (weights != null) _ = ResolveContainedPath(dir, weights, "weights");
+        if (entry != null) _ = ResolveContainedPath(dir, entry, "entry");
         if (catalog != null) _ = ResolveContainedPath(dir, catalog, "catalog");
 
         string? metaJson = r.TryGetProperty("meta", out var metaProp) && metaProp.ValueKind != JsonValueKind.Null
@@ -113,12 +136,13 @@ public static class ModelPackValidator
         return new PackageManifest(
             Str(r, "id"), Str(r, "name"), Str(r, "version"), roles.Distinct().ToArray(),
             command is { Length: > 0 } ? command : null, runtimeId, weights,
-            Arr(r, "characters"), Opt(r, "description"), dir, catalog, metaJson, source);
+            Arr(r, "characters"), Opt(r, "description"), dir, catalog, metaJson, source,
+            entry, runtimeWorkshopId);
     }
 
     /// <summary>
     /// Extracts <paramref name="archivePath"/> into <paramref name="stageDir"/>, enforcing zip-slip protection,
-    /// the pure-data file extension allowlist, no-command / no-runtime rules, and existence of the declared weights file.
+    /// the pure-data file extension allowlist, no-command / no-entry / no-runtime rules, and existence of the declared weights file.
     /// Can safely run on a background thread.
     /// </summary>
     public static StagedPack StageAndValidateUserArchive(string archivePath, string stageDir)
@@ -129,14 +153,14 @@ public static class ModelPackValidator
         Directory.CreateDirectory(stageDir);
         using (var zip = ZipFile.OpenRead(archivePath))
         {
-            foreach (var entry in zip.Entries)
+            foreach (var zEntry in zip.Entries)
             {
-                if (string.IsNullOrEmpty(entry.Name)) continue; // directory entry
-                string dest = ResolveContainedPath(stageDir, entry.FullName, "压缩包条目");
-                if (!IsAllowedUserPackFile(entry.Name))
-                    throw new ArgumentException($"模型包内不允许包含非数据文件 \"{entry.FullName}\"（仅允许权重与 JSON/文本/图片数据文件）。");
+                if (string.IsNullOrEmpty(zEntry.Name)) continue; // directory entry
+                string dest = ResolveContainedPath(stageDir, zEntry.FullName, "压缩包条目");
+                if (!IsAllowedUserPackFile(zEntry.Name))
+                    throw new ArgumentException($"模型包内不允许包含非数据文件 \"{zEntry.FullName}\"（仅允许权重与 JSON/文本/图片数据文件）。");
                 Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                entry.ExtractToFile(dest, overwrite: true);
+                zEntry.ExtractToFile(dest, overwrite: true);
             }
         }
 
@@ -147,7 +171,6 @@ public static class ModelPackValidator
         if (topFiles.Length == 0 && topDirs.Length == 1)
             contentRoot = topDirs[0];
 
-        // Reject any disguised executables in subdirectories too (already checked on extract, belt-and-suspenders)
         PackageManifest? manifest = null;
         foreach (string file in Directory.EnumerateFiles(contentRoot, "*.json").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
         {

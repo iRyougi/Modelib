@@ -24,7 +24,7 @@ public enum ModelibControl
 public static class ModelibApi
 {
     /// <summary>Version of this C# API (semantic versioning; separate from the wire protocol).</summary>
-    public const string Version = "0.3.0";
+    public const string Version = "0.4.0";
 
     /// <summary>Wire protocol spoken to external models, e.g. "modelib/1".</summary>
     public static string Protocol => global::Modelib.Protocol.ProtocolV1.Name;
@@ -109,6 +109,23 @@ public static class ModelibApi
 
     /// <summary>Re-scans user weight packs and loaded mods without restarting the game.</summary>
     public static void ReloadModels() => ModelPackages.Reload();
+
+    /// <summary>Sets (or clears with null) the preferred model package id for a role ("play" or "advise") in this session.</summary>
+    public static void SetPreferredModel(string role, string? modelId) => ModelPackages.SetPreferred(role, modelId);
+
+    /// <summary>Returns the preferred model package id set via <see cref="SetPreferredModel"/> for a role ("play" or "advise"), or null.</summary>
+    public static string? GetPreferredModel(string role) => ModelPackages.GetPreferred(role);
+
+    /// <summary>
+    /// If <paramref name="model"/> requires a shared runtime that is NOT currently installed, returns its Steam Workshop
+    /// item id (when known, digits only) so a UI mod can open <c>steam://url/CommunityFilePage/&lt;id&gt;</c>; else null.
+    /// </summary>
+    public static string? MissingRuntimeWorkshopId(ModelibModelInfo model)
+    {
+        if (string.IsNullOrWhiteSpace(model.Runtime)) return null;
+        if (Runtimes.Any(r => string.Equals(r.Id, model.Runtime, StringComparison.Ordinal))) return null;
+        return model.RuntimeWorkshopId;
+    }
 
     /// <summary>
     /// Synchronously imports a pure-weight <c>.modelpack</c> / <c>.zip</c> archive into <c>%APPDATA%/Modelib/models</c>

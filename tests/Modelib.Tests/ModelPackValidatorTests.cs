@@ -105,11 +105,24 @@ public sealed class ModelPackValidatorTests : IDisposable
     }
 
     [Fact]
-    public void ParsePackage_ModSourceAllowsCommand_RejectsEscapingCatalogOrWeights()
+    public void ParsePackage_ModSourceAllowsCommandAndEntry_ValidatesPathsAndWorkshopId()
     {
         using var okDoc = JsonDocument.Parse("""{"id":"m","name":"m","version":"1","roles":["play"],"command":["runner/r.exe"],"catalog":"runner/cat"}""");
         var ok = ModelPackValidator.ParsePackage(okDoc.RootElement, _tempRoot, "mod");
         Assert.Equal("runner/r.exe", ok.Command![0]);
+
+        using var onnxDoc = JsonDocument.Parse("""{"id":"o","name":"o","version":"1","roles":["play","advise"],"runtime":"modelib-onnx","entry":"agent.py","runtime_workshop_id":"3848123456"}""");
+        var onnx = ModelPackValidator.ParsePackage(onnxDoc.RootElement, _tempRoot, "mod");
+        Assert.Equal("agent.py", onnx.Entry);
+        Assert.Equal("3848123456", onnx.RuntimeWorkshopId);
+        // Same manifest must be refused from user source because it carries an executable Python entry script
+        Assert.Throws<ArgumentException>(() => ModelPackValidator.ParsePackage(onnxDoc.RootElement, _tempRoot, "user"));
+
+        using var badEntry = JsonDocument.Parse("""{"id":"o","name":"o","version":"1","roles":["play"],"runtime":"modelib-onnx","entry":"../evil.py"}""");
+        Assert.Throws<ArgumentException>(() => ModelPackValidator.ParsePackage(badEntry.RootElement, _tempRoot, "mod"));
+
+        using var badWsId = JsonDocument.Parse("""{"id":"o","name":"o","version":"1","roles":["play"],"runtime":"modelib-onnx","entry":"agent.py","runtime_workshop_id":"123&calc"}""");
+        Assert.Throws<ArgumentException>(() => ModelPackValidator.ParsePackage(badWsId.RootElement, _tempRoot, "mod"));
 
         using var badCatalog = JsonDocument.Parse("""{"id":"m","name":"m","version":"1","roles":["play"],"command":["r.exe"],"catalog":"../../outside"}""");
         Assert.Throws<ArgumentException>(() => ModelPackValidator.ParsePackage(badCatalog.RootElement, _tempRoot, "mod"));

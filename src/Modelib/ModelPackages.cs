@@ -9,11 +9,70 @@ using Modelib.Protocol;
 
 namespace Modelib;
 
-/// <summary>A model package discovered from user model packs (%APPDATA%/Modelib/models) or loaded mods.</summary>
-public sealed record ModelibModelInfo(
-    string Id, string Name, string Version, IReadOnlyList<string> Roles, IReadOnlyList<string>? Characters,
-    string? Description, string Directory, bool Running,
-    string? Runtime = null, string? Weights = null, string? MetaJson = null, string Source = "mod");
+/// <summary>
+/// A model package discovered from user weight packs (%APPDATA%/Modelib/models) or loaded mods.
+/// Keeps the original 8-parameter constructor and Deconstruct overload for binary compatibility with 0.6/0.7 callers.
+/// </summary>
+public sealed record ModelibModelInfo
+{
+    public string Id { get; init; }
+    public string Name { get; init; }
+    public string Version { get; init; }
+    public IReadOnlyList<string> Roles { get; init; }
+    public IReadOnlyList<string>? Characters { get; init; }
+    public string? Description { get; init; }
+    public string Directory { get; init; }
+    public bool Running { get; init; }
+    public string? Runtime { get; init; }
+    public string? Weights { get; init; }
+    public string? Entry { get; init; }
+    public string? RuntimeWorkshopId { get; init; }
+    public string? MetaJson { get; init; }
+    public string Source { get; init; }
+
+    public ModelibModelInfo(
+        string Id, string Name, string Version, IReadOnlyList<string> Roles, IReadOnlyList<string>? Characters,
+        string? Description, string Directory, bool Running)
+        : this(Id, Name, Version, Roles, Characters, Description, Directory, Running, null, null, null, "mod", null, null)
+    {
+    }
+
+    public ModelibModelInfo(
+        string Id, string Name, string Version, IReadOnlyList<string> Roles, IReadOnlyList<string>? Characters,
+        string? Description, string Directory, bool Running,
+        string? Runtime, string? Weights = null, string? MetaJson = null, string Source = "mod",
+        string? Entry = null, string? RuntimeWorkshopId = null)
+    {
+        this.Id = Id;
+        this.Name = Name;
+        this.Version = Version;
+        this.Roles = Roles;
+        this.Characters = Characters;
+        this.Description = Description;
+        this.Directory = Directory;
+        this.Running = Running;
+        this.Runtime = Runtime;
+        this.Weights = Weights;
+        this.MetaJson = MetaJson;
+        this.Source = Source;
+        this.Entry = Entry;
+        this.RuntimeWorkshopId = RuntimeWorkshopId;
+    }
+
+    public void Deconstruct(
+        out string Id, out string Name, out string Version, out IReadOnlyList<string> Roles,
+        out IReadOnlyList<string>? Characters, out string? Description, out string Directory, out bool Running)
+    {
+        Id = this.Id;
+        Name = this.Name;
+        Version = this.Version;
+        Roles = this.Roles;
+        Characters = this.Characters;
+        Description = this.Description;
+        Directory = this.Directory;
+        Running = this.Running;
+    }
+}
 
 /// <summary>A shared model runtime discovered among loaded mods.</summary>
 public sealed record ModelibRuntimeInfo(
@@ -28,10 +87,10 @@ public sealed record ModelibPlayOptions(
 
 /// <summary>
 /// Model packages and shared runtimes.
-/// <para>Trust boundary: executable programs (packages with <c>"command"</c> and shared <c>"modelib_runtime"</c> mods)
-/// are loaded ONLY from enabled game mods (<see cref="ModManager.Mods"/>). User directory packs
-/// (<c>&lt;ApplicationData&gt;/Modelib/models/</c>) and drag-and-drop <c>.modelpack</c> imports accept pure data weight
-/// packs ONLY (<c>"runtime"</c> + <c>"weights"</c>, no executables or scripts).</para>
+/// <para>Trust boundary: executable programs (<c>"command"</c>), script entries (<c>"entry"</c>), and shared
+/// <c>"modelib_runtime"</c> mods are loaded ONLY from enabled game mods (<see cref="ModManager.Mods"/>). User directory
+/// packs (<c>&lt;ApplicationData&gt;/Modelib/models/</c>) and drag-and-drop <c>.modelpack</c> imports accept pure data
+/// weight packs ONLY (<c>"runtime"</c> + <c>"weights"</c>, no executables or scripts).</para>
 /// </summary>
 internal static class ModelPackages
 {
@@ -48,11 +107,41 @@ internal static class ModelPackages
     private static List<ModelPackValidator.RuntimeManifest>? _runtimes;
     private static readonly List<string> Problems = new();
     private static readonly Dictionary<string, Running> ByRole = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, string?> PreferredByRole = new(StringComparer.Ordinal);
     private static IntPtr _job;
+
+    /// <summary>Official Workshop IDs for standard Modelib runtimes (fallback when a model omits runtime_workshop_id).</summary>
+    public static readonly Dictionary<string, string> KnownRuntimeWorkshopIds = new(StringComparer.Ordinal)
+    {
+        ["modelib-onnx"] = "3848566167",
+        ["alphadefect-torch"] = "3848566270",
+    };
 
     public static string UserModelsDir => Path.Combine(ModelibConfig.DataDir, "models");
 
     public static IReadOnlyList<string> LoadProblems { get { lock (Gate) return Problems.ToList(); } }
+
+    public static string? ResolveRuntimeWorkshopId(string? runtimeId, string? explicitWorkshopId)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitWorkshopId)) return explicitWorkshopId;
+        if (!string.IsNullOrWhiteSpace(runtimeId) && KnownRuntimeWorkshopIds.TryGetValue(runtimeId, out string? id)) return id;
+        return null;
+    }
+
+    public static void SetPreferred(string role, string? modelId)
+    {
+        if (role is not ("play" or "advise")) throw new ArgumentException($"role 只能是 play 或 advise：{role}");
+        lock (Gate)
+        {
+            if (string.IsNullOrWhiteSpace(modelId)) PreferredByRole.Remove(role);
+            else PreferredByRole[role] = modelId;
+        }
+    }
+
+    public static string? GetPreferred(string role)
+    {
+        lock (Gate) return PreferredByRole.TryGetValue(role, out var id) ? id : null;
+    }
 
     /// <summary>Forces a fresh scan of the user models directory and loaded mods, then raises <see cref="ModelibApi.ModelsChanged"/>.</summary>
     public static void Reload()
@@ -255,9 +344,11 @@ internal static class ModelPackages
     {
         var pkgs = Packages();
         lock (Gate)
-            return pkgs.Select(p => new ModelibModelInfo(p.Id, p.Name, p.Version, p.Roles, p.Characters, p.Description, p.Dir,
+            return pkgs.Select(p => new ModelibModelInfo(
+                p.Id, p.Name, p.Version, p.Roles, p.Characters, p.Description, p.Dir,
                 ByRole.Values.Any(run => run.Package.Id == p.Id && !run.Process.HasExited),
-                p.RuntimeId, p.Weights, p.MetaJson, p.Source)).ToList();
+                p.RuntimeId, p.Weights, p.MetaJson, p.Source, p.Entry,
+                ResolveRuntimeWorkshopId(p.RuntimeId, p.RuntimeWorkshopId))).ToList();
     }
 
     public static IReadOnlyList<ModelibRuntimeInfo> ListRuntimes()
@@ -293,7 +384,13 @@ internal static class ModelPackages
         {
             runtime = Runtimes().FirstOrDefault(r => string.Equals(r.Id, pkg.RuntimeId, StringComparison.Ordinal));
             if (runtime == null)
-                return $"模型包 {id} 需要共享运行环境 \"{pkg.RuntimeId}\"，请先安装对应的 Runtime mod";
+            {
+                string? wsId = ResolveRuntimeWorkshopId(pkg.RuntimeId, pkg.RuntimeWorkshopId);
+                string where = wsId != null
+                    ? $"（请在 Steam 创意工坊订阅运行环境，物品 ID：{wsId}，或按 F9 一键打开订阅页）"
+                    : "（请在 Steam 创意工坊订阅对应的 Runtime 前置 mod 并启用）";
+                return $"模型包 {id} 缺少共享运行环境 \"{pkg.RuntimeId}\"{where}";
+            }
         }
 
         bool detachOldAdvisor = false;
@@ -321,6 +418,15 @@ internal static class ModelPackages
                 catch (Exception ex) { return $"模型包 {id} 权重路径非法：{ex.Message}"; }
                 if (!File.Exists(weightFullPath))
                     return $"模型包 {id} 缺少权重文件：{pkg.Weights}";
+            }
+
+            string? entryFullPath = null;
+            if (!string.IsNullOrWhiteSpace(pkg.Entry))
+            {
+                try { entryFullPath = ModelPackValidator.ResolveContainedPath(pkg.Dir, pkg.Entry, "entry"); }
+                catch (Exception ex) { return $"模型包 {id} 入口脚本路径非法：{ex.Message}"; }
+                if (!File.Exists(entryFullPath))
+                    return $"模型包 {id} 缺少入口脚本：{pkg.Entry}";
             }
 
             string? catalogFullPath = null;
@@ -354,6 +460,12 @@ internal static class ModelPackages
                         if (!allowed.Contains(wSha, StringComparer.OrdinalIgnoreCase))
                             return $"比赛模式：权重文件 sha256 {wSha} 不在 MODELIB_MODEL_SHA256 白名单里";
                     }
+                    if (entryFullPath != null)
+                    {
+                        string eSha = Sha256File(entryFullPath);
+                        if (!allowed.Contains(eSha, StringComparer.OrdinalIgnoreCase))
+                            return $"比赛模式：入口脚本 sha256 {eSha} 不在 MODELIB_MODEL_SHA256 白名单里";
+                    }
                 }
                 else if (!allowed.Contains(progSha, StringComparer.OrdinalIgnoreCase))
                 {
@@ -361,8 +473,6 @@ internal static class ModelPackages
                 }
             }
 
-            // Stop only the roles this new launch will take over; if an older process stays alive for "play" while we
-            // take over "advise", detach its advisor registration so the new advisor can connect cleanly.
             if (rolesToBind.Contains("advise") && ByRole.TryGetValue("advise", out var prevAdv) && !prevAdv.Process.HasExited)
                 detachOldAdvisor = true;
             foreach (var role in rolesToBind) StopLocked(role);
@@ -379,19 +489,28 @@ internal static class ModelPackages
                 RedirectStandardError = true,
             };
             bool hasWeightsPlaceholder = false;
+            bool hasEntryPlaceholder = false;
             foreach (string a in cmdTemplate.Skip(1))
             {
                 if (a.Contains("{weights}", StringComparison.Ordinal)) hasWeightsPlaceholder = true;
-                psi.ArgumentList.Add(a
+                if (a.Contains("{entry}", StringComparison.Ordinal)) hasEntryPlaceholder = true;
+                string expanded = a
                     .Replace("{port}", BridgeServer.Port.ToString())
                     .Replace("{host}", "127.0.0.1")
                     .Replace("{weights}", weightFullPath ?? "")
-                    .Replace("{model_dir}", pkg.Dir));
+                    .Replace("{entry}", entryFullPath ?? "")
+                    .Replace("{model_dir}", pkg.Dir);
+                psi.ArgumentList.Add(expanded);
             }
             if (runtime != null && weightFullPath != null && !hasWeightsPlaceholder)
             {
                 psi.ArgumentList.Add("--weights");
                 psi.ArgumentList.Add(weightFullPath);
+            }
+            if (runtime != null && entryFullPath != null && !hasEntryPlaceholder)
+            {
+                psi.ArgumentList.Add("--entry");
+                psi.ArgumentList.Add(entryFullPath);
             }
 
             psi.Environment["MODELIB_PORT"] = BridgeServer.Port.ToString();
@@ -400,6 +519,7 @@ internal static class ModelPackages
             psi.Environment["MODELIB_MODEL_ROLES"] = string.Join(",", rolesToBind);
             psi.Environment["MODELIB_MODEL_DIR"] = pkg.Dir;
             if (weightFullPath != null) psi.Environment["MODELIB_WEIGHTS"] = weightFullPath;
+            if (entryFullPath != null) psi.Environment["MODELIB_ENTRY"] = entryFullPath;
             if (runtime != null) psi.Environment["MODELIB_RUNTIME_DIR"] = runtime.Dir;
 
             string logDir = Path.Combine(ModelibConfig.DataDir, "logs");
@@ -458,18 +578,18 @@ internal static class ModelPackages
 
     /// <summary>
     /// Makes sure a package serving <paramref name="role"/> runs (main thread): keeps the running one if it fits,
-    /// else starts <paramref name="preferredModelId"/> (if given), the configured one, or the first enabled package that fits.
-    /// Role-scoped: never stops a different model currently serving another role.
+    /// else starts <paramref name="preferredModelId"/> (or runtime <see cref="GetPreferred"/>, or config file, or the first fitting package).
     /// </summary>
     public static string? EnsureRole(string role, string? character, string? preferredModelId = null)
     {
         var pkgs = Packages();
         string? running = RunningId(role);
-        if (!string.IsNullOrWhiteSpace(preferredModelId))
+        string? targetId = !string.IsNullOrWhiteSpace(preferredModelId) ? preferredModelId : GetPreferred(role);
+        if (!string.IsNullOrWhiteSpace(targetId))
         {
-            if (running == preferredModelId && pkgs.Any(p => p.Id == running && p.Fits(character))) return null;
-            var explicitPick = pkgs.FirstOrDefault(p => p.Id == preferredModelId);
-            if (explicitPick == null) return $"指定的模型 {preferredModelId} 不存在";
+            if (running == targetId && pkgs.Any(p => p.Id == running && p.Fits(character))) return null;
+            var explicitPick = pkgs.FirstOrDefault(p => p.Id == targetId);
+            if (explicitPick == null) return $"指定的模型 {targetId} 不存在";
             if (!explicitPick.Roles.Contains(role)) return $"模型包 {explicitPick.Id} 不支持 {role}";
             return Start(explicitPick.Id, character, onlyRole: role);
         }

@@ -158,9 +158,16 @@ Modelib 协议 `modelib/1` 在同一主版本内保持向后兼容（只增不�
 1. **游戏 Mod 目录 / 创意工坊**（`mods/`）：可安装传统的自包含模型包（声明 `"command"`）、共享推理运行环境（声明 `"modelib_runtime"`）或纯权重模型包（声明 `"runtime"` + `"weights"`）。
 2. **用户纯权重目录与窗口拖拽导入**（`%APPDATA%\Modelib\models\<id>\`，macOS/Linux 在 `~/.config/Modelib/`）：**仅接受纯数据权重包**（只含 `model.json` + `.pt`/`.onnx`/`.safetensors` 等数据文件，严禁包含 `.exe`/`.dll`/脚本或 `"command"` 配置）。安装 `Modelib.Autoplay` 后，玩家把 `.modelpack` / `.zip` 拖进游戏窗口即可在后台异步校验解压并热生效，无需重启游戏，并优先覆盖同 `id` 的创意工坊旧版。
 
-**共享 Runtime + 纯权重 `.modelpack` 清单示例**：
-- 共享运行环境（作为独立 mod 安装一次）：`"modelib_runtime": {"id": "alphadefect-torch", "name": "…", "version": "1.0.0", "command": ["runner/runner.exe", "--weights", "{weights}"]}`。
-- 纯权重包 `model.json`：`{"id": "my-silent-model", "name": "My Silent model", "version": "1.0.0", "roles": ["play", "advise"], "runtime": "alphadefect-torch", "weights": "model.pt", "characters": ["SILENT"], "meta": {"author": "…"}}`（`weights` 与 `catalog` 必须是包内相对路径，禁止超出包目录）。
+**共享 Runtime + 模型包发布流程（推荐，免手打 PyInstaller）**：
+- **通用轻量运行环境 `Modelib.Runtime.Onnx`**（工坊 ID `3848566167`，内置 Python 3.12 + NumPy + ONNX Runtime）：适合任何使用 `visible_state/1` 自行编码的模型（ONNX 神经网络、启发式或搜索智能体）。直接运行公开仓自带工具即可完成初始化、免开游戏真机样本自检、生成工坊文件夹与上传：
+  ```bash
+  python python/modelib_pack.py init ./my-agent --id my-agent --name "My Agent" --character SILENT
+  python python/modelib_pack.py validate ./my-agent
+  python python/modelib_pack.py build ./my-agent --out ./dist
+  python python/modelib_pack.py upload ./dist/my-agent-0.1.0 --user <steam用户名> --steamcmd <steamcmd路径>
+  ```
+  上传后在 Steam 工坊页面右侧「添加/编辑必需物品」中勾上 `Modelib`（`3848138220`）与对应的 Runtime（`3848566167` 或 AlphaDefect Runtime `3848566270`），玩家订阅模型时 Steam 会自动提示一并订阅；若玩家漏订，`Modelib.Autoplay` 的 `F9` 面板也提供一键打开工坊订阅页按钮。
+- **AlphaDefect 纯权重包**：使用 `runtime: "alphadefect-torch"`（工坊 ID `3848566270`）+ `weights: "model.pt"`。
 
 **装上并启用只表示"有这个模型可用"，它不会自己开始打**：
 - **给建议**：有 mod 调用 `RequestAdvice` 时自动启动。

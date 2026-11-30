@@ -6,13 +6,17 @@ Modelib 是《杀戮尖塔2》（Slay the Spire 2）的一个 mod，用来把各
 
 > 本项目与 Mega Crit 无关，不包含任何游戏文件、反编译源码或游戏文本。使用前需要自有正版游戏副本。
 
-**Steam 创意工坊**：https://steamcommunity.com/sharedfiles/filedetails/?id=3848138220 （订阅后从 Steam 启动游戏即为正式客户端模式）
+**Steam 创意工坊**：
+- **Modelib（接口底座）**：https://steamcommunity.com/sharedfiles/filedetails/?id=3848138220
+- **Modelib Autoplay（F8 接管 / F9 选模型面板）**：https://steamcommunity.com/sharedfiles/filedetails/?id=3848197697
+- **Modelib Runtime: ONNX & Python（通用轻量运行环境）**：https://steamcommunity.com/sharedfiles/filedetails/?id=3848566167
+- **Modelib Runtime: AlphaDefect PyTorch（AlphaDefect 权重运行环境）**：https://steamcommunity.com/sharedfiles/filedetails/?id=3848566270
 
 **接入你的模型**：读 [`docs/INTEGRATION.md`](docs/INTEGRATION.md)。想让玩家拷进 `mods/` 就能用，把模型做成**模型包**（§9）。最快的路线是拷 [`python/modelib_client.py`](python/modelib_client.py)（单文件、只用标准库），照 [`examples/random_agent.py`](examples/random_agent.py) 写一个智能体。
 
 ## 现状
 
-- 游戏版本：v0.114.0（public-beta）。桥版本 0.8.1，协议 `modelib/1`，候选描述符 v1，可见局面 `visible_state/1`，C# 接口 `ModelibApi` 0.3.0（预览）。
+- 游戏版本：v0.114.0（public-beta）。桥版本 0.9.0，协议 `modelib/1`，候选描述符 v1，可见局面 `visible_state/1`，C# 接口 `ModelibApi` 0.4.0（预览）。
 - 平台：Windows 10/11 x64、macOS（Apple Silicon 与 Intel）。
 - 角色：六个角色都能开局（`DEFECT`、`REGENT`、`SILENT`、`FOOL`、`IRONCLAD`、`NECROBINDER`），只支持单人标准模式整局。
 - 验证：AlphaDefect 格式 19–29 在真实客户端里与 AlphaDefect 的 headless 参照引擎逐帧对拍过，帧逐字节一致（19、20、23、27、28 用公开权重跑整局，其余格式用随机动作跑）。
@@ -104,9 +108,10 @@ hello 里选 `{"id":"alphadefect"}`，需要时加 `"obs_format": N`（N 为 19�
 | `src/Modelib/` | mod 本体：TCP 服务、会话适配、协议、适配器、隔离保护 |
 | `vendor/alphadefect/` | AlphaDefect-Public `f77831b` 的观测编码源码，逐字节原样（见其 `UPSTREAM.md`，`tools/verify_vendor.py` 可核对） |
 | `spec/` | `visible_state/1` 的 JSON Schema 与真机样例 |
-| `python/` | `modelib_client.py`（完整客户端）、`modelib_status.py`（状态查询，启动脚本也用它） |
+| `python/` | `modelib_client.py`（完整客户端）、`modelib_pack.py`（模型包初始化、免开游戏自检、创意工坊打包与上传 CLI）、`modelib_status.py`（状态查询） |
+| `runtimes/onnx/` | 通用轻量共享运行环境 `Modelib.Runtime.Onnx`（Python + NumPy + ONNX Runtime）构建脚本与入口 |
 | `examples/` | 随机智能体、建议者（`advise`）、模型包模板（`model-package-random`）、观测适配器插件示例 |
-| `autoplay/` | Modelib Autoplay：按 F8 让模型包接管或交还当前对局的小 mod（单独发布） |
+| `autoplay/` | Modelib Autoplay：F8 让模型接管/交还对局，F9 打开选模型与托管范围面板（单独发布） |
 | `scripts/` | Windows / macOS 隔离启动脚本（`install`、`init-start-profile`、`start`、`stop`、`status`） |
 | `tests/Modelib.Tests/` | 纯函数单测（`dotnet test tests/Modelib.Tests`，不需要游戏文件） |
 | `docs/` | 接入指南、决策种类与编码期状态保护说明 |
