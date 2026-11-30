@@ -5,15 +5,17 @@ namespace Modelib.Protocol;
 
 /// <summary>
 /// Pure manifest parsing, path containment, and <c>.modelpack</c> archive validation (no game or Godot types, linked by Modelib.Tests).
-/// <para>Security boundary: executable commands (<c>"command"</c>), script entries (<c>"entry"</c>), and shared runtimes
-/// (<c>"modelib_runtime"</c>) are accepted ONLY from enabled game mods (<c>source == "mod"</c>). User directories and
-/// imported archives (<c>source == "user"</c>) accept pure weight packs ONLY (<c>"runtime"</c> + <c>"weights"</c>, no
-/// <c>"command"</c> or <c>"entry"</c>, data-file extension allowlist).</para>
+/// <para>Security boundary: executable commands (<c>"command"</c>), script entries (<c>"entry"</c>), shared runtimes
+/// (<c>"modelib_runtime"</c>), and observation adapter assemblies (<c>"modelib_adapter"</c>) are accepted ONLY from
+/// enabled game mods (<c>source == "mod"</c>). User directories and imported archives (<c>source == "user"</c>) accept
+/// pure weight packs ONLY (<c>"runtime"</c> + <c>"weights"</c>, no <c>"command"</c>, <c>"entry"</c>, or
+/// <c>"modelib_adapter"</c>, data-file extension allowlist).</para>
 /// </summary>
 public static class ModelPackValidator
 {
     public const string ManifestKey = "modelib_model";
     public const string RuntimeManifestKey = "modelib_runtime";
+    public const string AdapterManifestKey = "modelib_adapter";
 
     /// <summary>Safe data/documentation extensions permitted inside an imported <c>.modelpack</c> / <c>.zip</c> weight pack.</summary>
     public static readonly IReadOnlySet<string> AllowedUserPackExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -39,24 +41,108 @@ public static class ModelPackValidator
             character == null || Characters is not { Length: > 0 } c || c.Contains(character, StringComparer.OrdinalIgnoreCase);
     }
 
+    public sealed record AdapterAssemblySpec(string RelativePath, string FullPath);
+
     public sealed record StagedPack(string Id, string SafeFolderName, string ContentRoot);
 
     /// <summary>
-    /// Resolves <paramref name="relativePath"/> inside <paramref name="baseDir"/> and throws if it is rooted or escapes <paramref name="baseDir"/>.
+    /// Resolves <paramref name="relativePath"/> inside <paramref name="baseDir"/> and throws if it is rooted, escapes
+    /// <paramref name="baseDir"/> lexically (using platform-native case sensitivity), or escapes via a symlink/junction.
     /// </summary>
-    public static string ResolveContainedPath(string baseDir, string relativePath, string fieldName)
+    public static string ResolveContainedPath(string baseDir, string relativePath, string fieldName) =>
+        ResolveContainedPath(baseDir, relativePath, fieldName,
+            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    internal static string ResolveContainedPath(
+        string baseDir, string relativePath, string fieldName, StringComparison pathComparison)
     {
         if (string.IsNullOrWhiteSpace(relativePath))
             throw new ArgumentException($"{fieldName} 不能为空。");
         if (Path.IsPathRooted(relativePath))
             throw new ArgumentException($"{fieldName} 必须是包内相对路径，不能是绝对路径：{relativePath}");
 
-        string baseFull = Path.GetFullPath(baseDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                          + Path.DirectorySeparatorChar;
+        string baseFull = EnsureTrailingSeparator(Path.GetFullPath(baseDir));
         string full = Path.GetFullPath(Path.Combine(baseFull, relativePath));
-        if (!full.StartsWith(baseFull, StringComparison.OrdinalIgnoreCase))
+        if (!IsWithinDirectory(full, baseFull, pathComparison))
             throw new ArgumentException($"{fieldName} 不能超出包目录：{relativePath}");
+
+        // Also verify real physical targets (symlinks / Windows directory junctions) along the path cannot escape baseDir.
+        string realBase = EnsureTrailingSeparator(ResolveRealPath(baseDir, fieldName, relativePath));
+        string realFull = ResolveRealPath(full, fieldName, relativePath);
+        if (!IsWithinDirectory(realFull, realBase, pathComparison))
+            throw new ArgumentException($"{fieldName} 指向了包目录之外的符号链接或目录联接：{relativePath}");
+
         return full;
+    }
+
+    private static string EnsureTrailingSeparator(string path) =>
+        path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+    private static bool IsWithinDirectory(string candidateFullPath, string baseWithTrailingSep, StringComparison comparison)
+    {
+        if (candidateFullPath.StartsWith(baseWithTrailingSep, comparison))
+            return true;
+        string baseNoSep = baseWithTrailingSep.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string candNoSep = candidateFullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return string.Equals(candNoSep, baseNoSep, comparison);
+    }
+
+    private static string ResolveRealPath(string fullPath, string fieldName, string relativePath)
+    {
+        string path = Path.GetFullPath(fullPath);
+        string? root = Path.GetPathRoot(path);
+        if (string.IsNullOrEmpty(root)) return path;
+
+        string[] parts = path[root.Length..].Split(
+            new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+            StringSplitOptions.RemoveEmptyEntries);
+
+        string current = root;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            current = Path.Combine(current, parts[i]);
+            FileSystemInfo? info = null;
+            if (Directory.Exists(current))
+                info = new DirectoryInfo(current);
+            else if (File.Exists(current))
+                info = new FileInfo(current);
+            else
+            {
+                // Detect dangling symlinks / broken junctions (File.Exists & Directory.Exists are both false for them).
+                var probe = new FileInfo(current);
+                if (probe.LinkTarget != null)
+                    info = probe;
+            }
+
+            if (info == null)
+            {
+                for (int j = i + 1; j < parts.Length; j++)
+                    current = Path.Combine(current, parts[j]);
+                return Path.GetFullPath(current);
+            }
+
+            if (info.LinkTarget != null)
+            {
+                try
+                {
+                    FileSystemInfo? resolved = info.ResolveLinkTarget(returnFinalTarget: true);
+                    if (resolved != null)
+                    {
+                        current = Path.GetFullPath(resolved.FullName);
+                    }
+                    else
+                    {
+                        string parent = Path.GetDirectoryName(current) ?? root;
+                        current = Path.GetFullPath(info.LinkTarget, parent);
+                    }
+                }
+                catch (IOException ex)
+                {
+                    throw new ArgumentException($"{fieldName} 包含无效或循环符号链接：{relativePath}", ex);
+                }
+            }
+        }
+        return Path.GetFullPath(current);
     }
 
     /// <summary>Validates a Steam Workshop item id (1-20 ASCII digits) so it is safe to embed in steam:// URLs.</summary>
@@ -135,6 +221,58 @@ public static class ModelPackValidator
         return new RuntimeManifest(Str(r, "id"), Str(r, "name"), Str(r, "version"),
             command is { Length: > 0 } ? command : null, Opt(r, "description"), dir, source,
             ParseWorkshopId(r, "workshop_id"), commands);
+    }
+
+    /// <summary>
+    /// Parses a mod manifest's <c>"modelib_adapter"</c> object declaring one (<c>"assembly"</c>) or more
+    /// (<c>"assemblies"</c>) observation-adapter <c>.dll</c> paths contained inside <paramref name="dir"/>.
+    /// Accepted ONLY from enabled game mods (<c>source == "mod"</c>).
+    /// </summary>
+    public static IReadOnlyList<AdapterAssemblySpec> ParseAdapterAssemblies(JsonElement desc, string dir, string source)
+    {
+        if (!string.Equals(source, "mod", StringComparison.Ordinal))
+            throw new ArgumentException("观测适配器插件包含可执行程序集，只能通过游戏 Mod 或创意工坊安装，不支持从用户目录或压缩包加载。");
+        if (desc.ValueKind != JsonValueKind.Object)
+            throw new ArgumentException($"{AdapterManifestKey} 必须是对象。");
+
+        var rawPaths = new List<string>();
+        if (desc.TryGetProperty("assembly", out var singleProp) && singleProp.ValueKind != JsonValueKind.Null)
+        {
+            if (singleProp.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(singleProp.GetString()))
+                throw new ArgumentException($"{AdapterManifestKey}.assembly 必须是非空字符串。");
+            rawPaths.Add(singleProp.GetString()!.Trim());
+        }
+        if (desc.TryGetProperty("assemblies", out var listProp) && listProp.ValueKind != JsonValueKind.Null)
+        {
+            if (listProp.ValueKind != JsonValueKind.Array)
+                throw new ArgumentException($"{AdapterManifestKey}.assemblies 必须是非空字符串数组。");
+            int added = 0;
+            foreach (var item in listProp.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(item.GetString()))
+                    throw new ArgumentException($"{AdapterManifestKey}.assemblies 只能包含非空字符串。");
+                rawPaths.Add(item.GetString()!.Trim());
+                added++;
+            }
+            if (added == 0)
+                throw new ArgumentException($"{AdapterManifestKey}.assemblies 不能为空数组。");
+        }
+        if (rawPaths.Count == 0)
+            throw new ArgumentException($"{AdapterManifestKey} 必须提供非空 assembly 或 assemblies 字段。");
+
+        var seen = new HashSet<string>(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var specs = new List<AdapterAssemblySpec>(rawPaths.Count);
+        foreach (string rel in rawPaths)
+        {
+            string full = ResolveContainedPath(dir, rel, AdapterManifestKey);
+            if (!full.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"{AdapterManifestKey} 只允许 .dll 程序集：{rel}");
+            if (!File.Exists(full))
+                throw new ArgumentException($"{AdapterManifestKey} 声明的程序集不存在：{rel}");
+            if (seen.Add(full))
+                specs.Add(new AdapterAssemblySpec(rel.Replace('\\', '/'), full));
+        }
+        return specs;
     }
 
     public static PackageManifest ParsePackage(JsonElement r, string dir, string source)
@@ -228,17 +366,13 @@ public static class ModelPackValidator
             if (fname.Equals("runtime.json", StringComparison.OrdinalIgnoreCase)
                 || doc.RootElement.TryGetProperty(RuntimeManifestKey, out _))
                 throw new ArgumentException("运行环境包含可执行程序，只能通过游戏 Mod 或创意工坊安装，不支持直接导入。");
+            if (doc.RootElement.TryGetProperty(AdapterManifestKey, out _))
+                throw new ArgumentException("观测适配器插件包含可执行程序集，只能通过游戏 Mod 或创意工坊安装，不支持直接导入。");
 
-            if (doc.RootElement.TryGetProperty(ManifestKey, out var wrapped) && wrapped.ValueKind == JsonValueKind.Object)
-            {
+            if (manifest == null && doc.RootElement.TryGetProperty(ManifestKey, out var wrapped) && wrapped.ValueKind == JsonValueKind.Object)
                 manifest = ParsePackage(wrapped, contentRoot, "user");
-                break;
-            }
-            if (fname.Equals("model.json", StringComparison.OrdinalIgnoreCase))
-            {
+            else if (manifest == null && fname.Equals("model.json", StringComparison.OrdinalIgnoreCase))
                 manifest = ParsePackage(doc.RootElement, contentRoot, "user");
-                break;
-            }
         }
 
         if (manifest == null)
@@ -269,6 +403,74 @@ public static class ModelPackValidator
         }
         Directory.Move(staged.ContentRoot, targetDir);
         return targetDir;
+    }
+
+    /// <summary>
+    /// Scans one subdirectory under the user weight-pack directory (<c>%APPDATA%/Modelib/models/&lt;id&gt;</c>),
+    /// enforcing the pure-weight trust boundary (rejecting <c>"modelib_runtime"</c> and <c>"modelib_adapter"</c> in
+    /// any manifest or sidecar JSON) and recording errors into <paramref name="problems"/> (fail-open).
+    /// </summary>
+    public static PackageManifest? ParseUserDirectoryPack(string subDir, ICollection<string> problems)
+    {
+        string[] jsonFiles;
+        try
+        {
+            jsonFiles = Directory.GetFiles(subDir, "*.json")
+                .OrderBy(f => Path.GetFileName(f).Equals("model.json", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                .ThenBy(f => f, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+        catch (Exception ex)
+        {
+            // fail-open: unreadable user subdirectory is recorded in problems without blocking other packs.
+            problems.Add($"{subDir}: 扫描目录失败：{ex.Message}");
+            return null;
+        }
+
+        PackageManifest? found = null;
+        bool rejected = false;
+        foreach (string file in jsonFiles)
+        {
+            JsonDocument doc;
+            try { doc = JsonDocument.Parse(File.ReadAllText(file)); }
+            catch (Exception ex) { problems.Add($"{file}: JSON 解析失败：{ex.Message}"); continue; }  // fail-open: broken user JSON recorded in problems
+            using (doc)
+            {
+                if (doc.RootElement.ValueKind != JsonValueKind.Object) continue;
+                if (doc.RootElement.TryGetProperty(RuntimeManifestKey, out _))
+                {
+                    problems.Add($"{file}: 运行环境包含可执行程序，只能通过游戏 Mod 或创意工坊安装，不支持从用户目录加载。");
+                    rejected = true;
+                    continue;
+                }
+                if (doc.RootElement.TryGetProperty(AdapterManifestKey, out _))
+                {
+                    problems.Add($"{file}: 观测适配器插件包含可执行程序集，只能通过游戏 Mod 或创意工坊安装，不支持从用户目录加载。");
+                    rejected = true;
+                    continue;
+                }
+                if (found != null) continue;
+
+                JsonElement desc;
+                if (doc.RootElement.TryGetProperty(ManifestKey, out var wrapped) && wrapped.ValueKind == JsonValueKind.Object)
+                    desc = wrapped;
+                else if (Path.GetFileName(file).Equals("model.json", StringComparison.OrdinalIgnoreCase))
+                    desc = doc.RootElement;
+                else
+                    continue;
+
+                try
+                {
+                    found = ParsePackage(desc, subDir, "user");
+                }
+                catch (Exception ex)
+                {
+                    // fail-open: invalid user package manifest is recorded in problems without crashing scan.
+                    problems.Add($"{file}: {ex.Message}");
+                }
+            }
+        }
+        return rejected ? null : found;
     }
 
     public static string SanitizeFolderName(string id)

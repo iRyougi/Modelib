@@ -22,6 +22,7 @@
     <Compile Include="../../src/Modelib/Protocol/ProtocolV1.cs" Link="ProtocolV1.cs" />
     <Compile Include="../../src/Modelib/Protocol/AdvicePayload.cs" Link="AdvicePayload.cs" />
     <Compile Include="../../src/Modelib/Protocol/ModelPackValidator.cs" Link="ModelPackValidator.cs" />
+    <Compile Include="../../src/Modelib/Adapters/AdapterPluginLoader.cs" Link="AdapterPluginLoader.cs" />
     <Compile Include="../../src/Modelib/Adapters/AlphaDefectFormats.cs" Link="AlphaDefectFormats.cs" />
     <None Include="../../spec/**/*.json" Link="spec/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

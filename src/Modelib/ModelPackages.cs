@@ -153,6 +153,7 @@ internal static class ModelPackages
             Problems.Clear();
         }
         EnsureScanned();
+        Adapters.AdapterRegistry.ScanNewModPlugins();
         ModelibApi.RaiseModelsChanged();
     }
 
@@ -199,31 +200,12 @@ internal static class ModelPackages
         if (!Directory.Exists(rootDir)) return;
         foreach (string subDir in Directory.EnumerateDirectories(rootDir).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
         {
-            string preferred = Path.Combine(subDir, "model.json");
-            IEnumerable<string> candidates = File.Exists(preferred)
-                ? new[] { preferred }
-                : Directory.EnumerateFiles(subDir, "*.json").OrderBy(f => f, StringComparer.OrdinalIgnoreCase);
-
-            foreach (string file in candidates)
-            {
-                JsonDocument doc;
-                try { doc = JsonDocument.Parse(File.ReadAllText(file)); }
-                catch (Exception ex) { Problems.Add($"{file}: JSON 解析失败：{ex.Message}"); continue; }  // fail-open: broken user pack reported in Problems
-                using (doc)
-                {
-                    if (doc.RootElement.ValueKind != JsonValueKind.Object) continue;
-                    JsonElement desc;
-                    if (doc.RootElement.TryGetProperty(ManifestKey, out var wrapped) && wrapped.ValueKind == JsonValueKind.Object)
-                        desc = wrapped;
-                    else if (Path.GetFileName(file).Equals("model.json", StringComparison.OrdinalIgnoreCase))
-                        desc = doc.RootElement;
-                    else
-                        continue;
-
-                    TryAddPackage(desc, subDir, file, "user");
-                    break;
-                }
-            }
+            var pkg = ModelPackValidator.ParseUserDirectoryPack(subDir, Problems);
+            if (pkg == null) continue;
+            if (_packages!.Any(x => x.Id == pkg.Id))
+                Problems.Add($"{subDir}: 模型 id {pkg.Id} 重复，忽略");
+            else
+                _packages!.Add(pkg);
         }
     }
 
