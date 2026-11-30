@@ -14,7 +14,15 @@ public static class ModEntry
         if (LegacyEnvGuard.Check(System.Environment.GetEnvironmentVariables()) is { } legacy)
             LiveRunController.RecordUnrecoverableFault(legacy);
         MainThreadDispatcher.Initialize();
-        BridgeServer.Start();
+        try
+        {
+            BridgeServer.Start();
+        }
+        catch (Exception ex)
+        {
+            // fail-open: the in-game API (ModelibApi) still installs; the bridge failure is logged and Start records it
+            Log.Error($"[Modelib] 本机端口没有打开：{ex}");
+        }
         ModelibApi.Install();
     }
 }

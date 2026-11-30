@@ -65,7 +65,7 @@ python examples/random_agent.py --seed MYSEED01 --character SILENT
 
 **给建议、不执行**（hello 声明能力 `advise`）：别的 mod 通过 `ModelibApi.RequestAdvice` 问模型"这里你会怎么选"，游戏里什么都不做。模型这一侧：
 - `{"op":"advice_wait","wait_timeout_ms":30000}`：等下一个建议请求。有请求时回一帧，格式和普通帧一样，帧头多了 `advice: true` 和 `request_id`；超时回 `{"timeout": true}`，接着再等就行。
-- `{"op":"advice","request_id":"a1","choice":描述符,"scores":[…],"note":"…"}`：回答。`choice` 必须是这一帧里的某个候选，`scores` 的长度必须等于候选数，`note` 是一段文本；三项至少给一项，不合格会回错误。
+- `{"op":"advice","request_id":"a1","choice":描述符,"scores":[…],"note":"…","values":{"fight_win":0.58}}`：回答。`choice` 必须是这一帧里的某个候选，`scores` 的长度必须等于候选数，`note` 是一段文本，`values` 是模型对当前局面的估计（名字 → 有限数字，最多 16 项，名字 1–32 个字符）；四项至少给一项，不合格会回错误。`values` 里保留两个名字：`run_win`（赢下整局的概率）和 `fight_win`（赢下当前这场战斗的概率），都必须在 0–1 之间；其他名字由模型自己定义，例如原始价值头输出 `value`。AlphaDefect 格式的模型包给 `value`（整局价值头原值，单位是训练奖励、含塑形，不是概率）和战斗中的 `fight_win`（战斗价值头换算的近似概率），不给 `run_win`。
 - 只在模型没控制对局时提供建议（玩家控制，或者只托管部分决策时轮到玩家）。模型控制部分决策期间，建议连接必须用和控制连接相同的适配器。
 - 支持的决策：`Combat`、`Map`、`CardReward`、`Rewards`、`Event`、`RestSite`、`Shop`、`Treasure`（宝箱打开之后）。其他决策（游戏的选牌弹窗、捆包、Crystal Sphere）回 `unsupported`。
 - 同一时刻只能有一个建议连接，它可以和控制连接属于同一个模型进程。最小示例见 [`examples/advisor_agent.py`](../examples/advisor_agent.py)。
@@ -83,6 +83,8 @@ python examples/random_agent.py --seed MYSEED01 --character SILENT
 | 驱动断线 | 放弃这局、回主菜单 | 只交还控制，对局保留，可以再 `attach` |
 
 hello 和 `status` 应答的 `mode` 字段报告当前模式。正式客户端模式里游戏自己的存盘（对局记录、进度）照常发生，和玩家自己打一局一样。
+
+**端口**（0.7.1 起）：正式客户端模式默认不占固定端口，每次启动游戏由系统分配一个空闲端口，所以不会和别的 mod 或程序撞车。实际端口写在 `%APPDATA%\Modelibridge.json`（macOS/Linux 在 `~/.config/Modelib/`）：`{"port": 52731, "pid": 1234, "bridge": "0.7.1", "mode": "client"}`；模型包由 Modelib 启动，端口直接从环境变量 `MODELIB_PORT` 拿到。自己写的外部程序每次连接前读这个文件（`modelib_client.py` 的 `find_port()` 已经这么做：先看 `MODELIB_PORT`，再看 `bridge.json`，都没有就用旧默认 8765）。想固定端口就设 `MODELIB_PORT` 或配置文件的 `port`，被占用时自动退回系统分配的端口并在游戏日志里警告。隔离模式只用启动器给的端口，被占用就报错，不会改用别的端口。
 
 端口和 catalog 目录除了环境变量，也可以写在可选配置文件 `%APPDATA%\Modelib\config.json`（macOS/Linux 在 .NET 的 ApplicationData 目录下）：`{"port": 8765, "catalog_dir": "…/game-v0.114.0/engine/catalog"}`。环境变量优先。
 
@@ -143,7 +145,7 @@ Modelib 只做接口：协议、观测适配器、接管与交还。状态显示
 - 事件：`ControlChanged`（控制方变化）、`DecisionReady`（一帧交给模型时，参数为帧头 JSON）、`DecisionTaken`（模型的选择执行之后，参数为所选候选的描述符 JSON）。都在主线程触发；订阅者抛出的异常会被记进日志，不影响模型的帧。
 - 方法：`Release()`，立刻把控制交还玩家，对局保持原样。
 - 接管：`RequestPlay()`、`CancelPlay()`、`PlayRequested`（见第 9 节）。
-- 建议：`AdvisorConnected`（是否有模型以 `advise` 能力连着）；`RequestAdvice(onAnswer, timeoutMs = 10000)`，回调在主线程收到 JSON：`{"request_id","choice","choice_index","scores","note"}`，出错时为 `{"request_id","error"}`，错误包括 `no_advisor`、`model_in_control`、`not_ready`、`unsupported`、`timeout`、`advisor_disconnected`；事件 `PlayerDecisionChanged`，玩家控制时，面前的决策换了就触发，参数为决策类型，没有决策时为空串，只在有订阅者时才检查。
+- 建议：`AdvisorConnected`（是否有模型以 `advise` 能力连着）；`RequestAdvice(onAnswer, timeoutMs = 10000)`，回调在主线程收到 JSON：`{"request_id","choice","choice_index","scores","note","values"}`，出错时为 `{"request_id","error"}`，错误包括 `no_advisor`、`model_in_control`、`not_ready`、`unsupported`、`timeout`、`advisor_disconnected`；事件 `PlayerDecisionChanged`，玩家控制时，面前的决策换了就触发，参数为决策类型，没有决策时为空串，只在有订阅者时才检查。
 - 都在 Godot 主线程上调用。
 
 Modelib 本身不带任何界面元素。

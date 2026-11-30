@@ -10,7 +10,7 @@ namespace Modelib;
 /// Advice requests (decisions D25-D29). A mod calls ModelibApi.RequestAdvice on the main thread; the frame for the
 /// player's current decision is built read-only and queued; the model's advisor connection long-polls
 /// <c>advice_wait</c>, gets the frame (header carries <c>request_id</c>), and answers with <c>advice</c>
-/// (<c>choice</c> descriptor, <c>scores</c>, <c>note</c>). The answer, or an error, reaches the mod's callback on the
+/// (<c>choice</c> descriptor, <c>scores</c>, <c>note</c>, <c>values</c>). The answer, or an error, reaches the mod's callback on the
 /// main thread as JSON. Nothing is ever executed in the game. One advisor connection at a time.
 /// </summary>
 internal static class AdviceBroker
@@ -159,6 +159,32 @@ internal static class AdviceBroker
         }
     }
 
+    public const int MaxValues = 16;
+
+    /// <summary>
+    /// Optional <c>values</c>: the model's own estimates for the position, as an object of up to 16 finite numbers keyed
+    /// by short names. Reserved names: <c>run_win</c> and <c>fight_win</c> (probabilities 0-1 of winning the run / the
+    /// current fight); anything else is model-defined (e.g. a raw value-head output).
+    /// </summary>
+    private static Dictionary<string, double>? ParseValues(JsonElement root)
+    {
+        if (!root.TryGetProperty("values", out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        if (v.ValueKind != JsonValueKind.Object) throw new ArgumentException("values 必须是对象（名字 → 数字）。");
+        var values = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var e in v.EnumerateObject())
+        {
+            if (e.Name.Length is 0 or > 32) throw new ArgumentException($"values 的名字长度须为 1-32：{e.Name}");
+            if (e.Value.ValueKind != JsonValueKind.Number || !double.IsFinite(e.Value.GetDouble()))
+                throw new ArgumentException($"values.{e.Name} 必须是有限数字。");
+            double x = e.Value.GetDouble();
+            if (e.Name is "run_win" or "fight_win" && x is < 0 or > 1)
+                throw new ArgumentException($"values.{e.Name} 是概率，必须在 0 到 1 之间，收到 {x}。");
+            values[e.Name] = x;
+            if (values.Count > MaxValues) throw new ArgumentException($"values 最多 {MaxValues} 项。");
+        }
+        return values.Count == 0 ? null : values;
+    }
+
     /// <summary>advice (connection thread): validates the answer against the request's candidates and hands it to the mod.</summary>
     public static byte[] Answer(long connId, JsonElement root)
     {
@@ -191,15 +217,16 @@ internal static class AdviceBroker
         string? note = null;
         if (root.TryGetProperty("note", out var n) && n.ValueKind != JsonValueKind.Null)
             note = n.ValueKind == JsonValueKind.String ? n.GetString() : throw new ArgumentException("note 必须是字符串。");
-        if (choice == null && scores == null && note == null)
-            throw new ArgumentException("advice 至少要给 choice、scores、note 中的一项。");
+        var values = ParseValues(root);
+        if (choice == null && scores == null && note == null && values == null)
+            throw new ArgumentException("advice 至少要给 choice、scores、note、values 中的一项。");
 
         lock (Gate)
         {
             if (!Sent.Remove(id))
                 throw new ArgumentException($"request_id {id} 已超时。");
         }
-        Deliver(r, JsonSerializer.Serialize(new { request_id = id, choice, choice_index = choiceIndex, scores, note }));
+        Deliver(r, JsonSerializer.Serialize(new { request_id = id, choice, choice_index = choiceIndex, scores, note, values }));
         return ProtocolV1.JsonPayload(JsonSerializer.SerializeToUtf8Bytes(new { ok = true }));
     }
 

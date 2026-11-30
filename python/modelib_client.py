@@ -63,7 +63,9 @@ class ModelibClient:
     Every write (reset, step) carries a fresh seq; a resent request with the same seq returns the
     first reply, so after a timeout you may resend the same dict unchanged."""
 
-    def __init__(self, host: str = "127.0.0.1", port: int = 8765, timeout: float = 120.0) -> None:
+    def __init__(self, host: str | None = None, port: int | None = None, timeout: float = 120.0) -> None:
+        """host/port default to MODELIB_HOST/MODELIB_PORT, else the port the running game published (find_port())."""
+        host, port = _endpoint(host, port)
         self.sock = socket.create_connection((host, port), timeout=timeout)
         self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.sock.settimeout(timeout)
@@ -141,10 +143,11 @@ class ModelibClient:
         return self._frame((kind, body))
 
     def advice(self, request_id: str, choice: dict[str, Any] | None = None, scores: list[float] | None = None,
-               note: str | None = None) -> dict[str, Any]:
-        """Answer an advice request: a candidate descriptor from that frame, per-candidate scores, and/or a note."""
+               note: str | None = None, values: dict[str, float] | None = None) -> dict[str, Any]:
+        """Answer an advice request: a candidate descriptor from that frame, per-candidate scores, a note, and/or
+        values (the model's estimates by name, up to 16; "run_win" and "fight_win" are win probabilities 0-1)."""
         return self._json(self._roundtrip({"op": "advice", "request_id": request_id, "choice": choice,
-                                           "scores": scores, "note": note}))
+                                           "scores": scores, "note": note, "values": values}))
 
     # -- framing ----------------------------------------------------------------------------------------------
     def _next_seq(self) -> int:
@@ -184,8 +187,29 @@ class ModelibClient:
         return Frame(header=header, adapter_bytes=body[4 + hlen:], state=header.get("state"))
 
 
+LEGACY_PORT = 8765  # Modelib 0.7.0 and earlier always listened here
+
+
+def discovery_path() -> Path:
+    """<ApplicationData>/Modelib/bridge.json, written by the game (client mode) with the port it listens on."""
+    # .NET's ApplicationData: %APPDATA% on Windows, $XDG_CONFIG_HOME or ~/.config on macOS and Linux
+    base = os.environ.get("APPDATA") or os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    return Path(base) / "Modelib" / "bridge.json"
+
+
+def find_port() -> int:
+    """The running game's port: MODELIB_PORT if set, else bridge.json, else 8765 (Modelib 0.7.0 and earlier).
+    From 0.7.1 Modelib lets the system pick a free port each time the game starts, so call this on every reconnect."""
+    if os.environ.get("MODELIB_PORT"):
+        return int(os.environ["MODELIB_PORT"])
+    try:
+        return int(json.loads(discovery_path().read_text(encoding="utf-8"))["port"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return LEGACY_PORT  # no game has published a port yet (or an older Modelib is running)
+
+
 def _endpoint(host: str | None, port: int | None) -> tuple[str, int]:
-    return host or os.environ.get("MODELIB_HOST", "127.0.0.1"), int(port or os.environ.get("MODELIB_PORT", "8765"))
+    return host or os.environ.get("MODELIB_HOST", "127.0.0.1"), int(port or find_port())
 
 
 def run_play_loop(choose: Callable[[Frame], int], adapter: dict[str, Any] | None = None,
@@ -196,7 +220,6 @@ def run_play_loop(choose: Callable[[Frame], int], adapter: dict[str, Any] | None
     "play_requested", set by ModelibApi.RequestPlay or the config file), attach, play it with choose(frame) ->
     candidate index until it ends or the player takes control back, then release. Each play request is served once.
     Reconnects if the game restarts. Never returns."""
-    host, port = _endpoint(host, port)
     caps = sorted(set(capabilities) | {"attach"})
     done: set[tuple[str, int]] = set()
     while True:
@@ -229,7 +252,7 @@ def run_play_loop(choose: Callable[[Frame], int], adapter: dict[str, Any] | None
 
 
 def run_model(choose: Callable[[Frame], int] | None = None,
-              advise: Callable[[Frame], tuple[int | None, list[float] | None, str | None]] | None = None,
+              advise: Callable[[Frame], tuple[Any, ...]] | None = None,
               adapter: dict[str, Any] | None = None, capabilities: tuple[str, ...] = ("visible_state",),
               roles: list[str] | None = None, log: Callable[[str], None] = print) -> None:
     """Entry point for a model package runner: serves the roles Modelib asks for (MODELIB_MODEL_ROLES, e.g.
@@ -243,12 +266,12 @@ def run_model(choose: Callable[[Frame], int] | None = None,
     threading.Event().wait()
 
 
-def run_advise_loop(advise: Callable[[Frame], tuple[int | None, list[float] | None, str | None]],
+def run_advise_loop(advise: Callable[[Frame], tuple[Any, ...]],
                     adapter: dict[str, Any] | None = None, capabilities: tuple[str, ...] = ("visible_state",),
                     host: str | None = None, port: int | None = None, log: Callable[[str], None] = print) -> None:
     """Runner loop for an "advise" model package: answer each advice request with advise(frame) ->
-    (candidate index or None, per-candidate scores or None, note or None). Reconnects if the game restarts."""
-    host, port = _endpoint(host, port)
+    (candidate index or None, per-candidate scores or None, note or None[, values dict or None]).
+    Reconnects if the game restarts."""
     caps = sorted(set(capabilities) | {"advise"})
     while True:
         try:
@@ -258,10 +281,10 @@ def run_advise_loop(advise: Callable[[Frame], tuple[int | None, list[float] | No
                     frame = c.advice_wait(wait_timeout_ms=60000)
                     if frame is None:
                         continue
-                    idx, scores, note = advise(frame)
+                    idx, scores, note, *rest = advise(frame)
                     try:
                         c.advice(frame.header["request_id"], choice=None if idx is None else frame.candidates[idx],
-                                 scores=scores, note=note)
+                                 scores=scores, note=note, values=rest[0] if rest else None)
                     except ModelibError as e:
                         log(f"answer refused: {e}")  # e.g. the request timed out meanwhile
         except (OSError, ModelibError) as e:

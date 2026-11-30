@@ -86,7 +86,7 @@ hello 里选 `{"id":"alphadefect"}`，需要时加 `"obs_format": N`（N 为 19�
 
 | 变量 | 用途 | 默认 |
 |---|---|---|
-| `MODELIB_PORT` | 本机控制端口（也可写在配置文件的 `port`） | `8765` |
+| `MODELIB_PORT` | 固定本机控制端口（也可写在配置文件的 `port`）；被占用时自动改用系统分配的端口 | 不设：每次由系统分配空闲端口，写在 `%APPDATA%\Modelib\bridge.json` |
 | `MODELIB_AD_CATALOG_DIR` | 改用另一份 AlphaDefect catalog（也可写在配置文件的 `catalog_dir`） | 随 mod 附带的 `mods/Modelib/catalog/` |
 | `MODELIB_AD_NO_FIX113` | `1` 时关闭 AlphaDefect 编码器的 v0.113.0 观测修正（按进程生效，换取值要重启客户端） | 未设置（修正打开） |
 | `MODELIB_COMPETITION` | `1` 为比赛模式：拒绝一切测试加速；插件只在 sha256 列入 `MODELIB_ADAPTER_SHA256` 时加载 | 未设置 |

@@ -23,10 +23,9 @@ namespace Modelib;
 /// </summary>
 internal static class BridgeServer
 {
-    public const string BridgeVersion = "0.7.0";
+    public const string BridgeVersion = "0.7.1";
     public const string ExpectedGameVersion = "v0.114.0";
     public const string ReferenceEngineCommit = "f77831b";
-    public const int DefaultPort = 8765;
 
     private static int _helloConnections;
 
@@ -75,32 +74,98 @@ internal static class BridgeServer
     public static string? CombinedStickyFault =>
         UnrecoverableFault ?? LiveRunController.StickyCleanupFault;
 
+    /// <summary>
+    /// Opens the loopback listener; never throws (a failure here would disable the whole mod, as a port taken by another
+    /// mod did in 0.7.0). Client mode with no configured port lets the system pick a free port, so Modelib never
+    /// collides with anything; with a configured port it uses that one and falls back to a free port if it is taken.
+    /// Isolated mode uses exactly the launcher's port. The port in use is written to &lt;data dir&gt;/bridge.json
+    /// (<see cref="DiscoveryPath"/>), where clients find it, and passed to model packages in MODELIB_PORT.
+    /// </summary>
     public static void Start()
     {
         if (_listener != null) return;
+        _stopping = false;
 
-        int port = DefaultPort;
         string? rawPort = ModelibConfig.Get("MODELIB_PORT", "port");
+        int? wanted = null;
         if (!string.IsNullOrWhiteSpace(rawPort))
         {
-            if (!int.TryParse(rawPort, out port) || port is <= 0 or > 65535)
-                throw new ArgumentOutOfRangeException(nameof(rawPort), $"非法 MODELIB_PORT 值：{rawPort}");
+            if (int.TryParse(rawPort, out int p) && p is > 0 and <= 65535) wanted = p;
+            else Log.Error($"[Modelib] 非法的 MODELIB_PORT / port 值：{rawPort}，改用系统分配的空闲端口。");
         }
 
-        _stopping = false;
-        _port = port;
-        _listener = new TcpListener(IPAddress.Loopback, _port);
-        _listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-        _listener.Start();
+        string? error = null;
+        var listener = wanted is int w ? TryListen(w, out error) : null;
+        if (listener == null && wanted is int taken)
+        {
+            if (ModelibMode.Isolated)
+            {
+                _stickyServerFault = $"端口 {taken} 无法监听（{error}）：隔离模式只用启动器给的端口。";
+                Log.Error($"[Modelib] {_stickyServerFault}");
+                return;
+            }
+            Log.Warn($"[Modelib] 端口 {taken} 无法监听（{error}，多半被别的程序或 mod 占用），改用系统分配的空闲端口。");
+        }
+        listener ??= TryListen(0, out error);
+        if (listener == null)
+        {
+            _stickyServerFault = $"无法在 127.0.0.1 上监听（{error}）。";
+            Log.Error($"[Modelib] {_stickyServerFault}");
+            return;
+        }
 
+        _listener = listener;
+        _port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var acceptThread = new Thread(AcceptLoop)
         {
             Name = "Modelib.TcpAccept",
             IsBackground = true,
         };
         acceptThread.Start();
-
         Log.Info($"[Modelib] Listening on 127.0.0.1:{_port} (bridge={BridgeVersion}, refEngine={ReferenceEngineCommit}).");
+        WriteDiscoveryFile();
+    }
+
+    /// <summary>&lt;data dir&gt;/bridge.json: <c>{"port", "pid", "bridge", "mode"}</c> of the running game (client mode only).</summary>
+    public static string DiscoveryPath => Path.Combine(ModelibConfig.DataDir, "bridge.json");
+
+    private static TcpListener? TryListen(int port, out string? error)
+    {
+        var listener = new TcpListener(IPAddress.Loopback, port);
+        // Exclusive, so no other program can bind the same port over us (SO_REUSEADDR on Windows would allow that).
+        listener.ExclusiveAddressUse = true;
+        try
+        {
+            listener.Start();
+            error = null;
+            return listener;
+        }
+        catch (SocketException ex)
+        {
+            listener.Stop();
+            error = $"{ex.SocketErrorCode}: {ex.Message}";
+            return null;
+        }
+    }
+
+    private static void WriteDiscoveryFile()
+    {
+        if (ModelibMode.Isolated) return; // the launcher chose the port and knows it
+        try
+        {
+            Directory.CreateDirectory(ModelibConfig.DataDir);
+            string tmp = DiscoveryPath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(new
+            {
+                port = _port, pid = Environment.ProcessId, bridge = BridgeVersion, mode = ModelibMode.Name,
+            }));
+            File.Move(tmp, DiscoveryPath, overwrite: true);
+        }
+        catch (Exception ex)
+        {
+            // fail-open: the bridge works without the file; clients fall back to MODELIB_PORT / the old default, logged
+            Log.Warn($"[Modelib] 写不了 {DiscoveryPath}：{ex.Message}");
+        }
     }
 
     private static void AcceptLoop()

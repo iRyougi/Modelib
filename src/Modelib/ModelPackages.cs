@@ -125,6 +125,7 @@ internal static class ModelPackages
     {
         var pkg = Packages().FirstOrDefault(p => p.Id == id);
         if (pkg == null) return $"没有 id 为 {id} 的模型包";
+        if (BridgeServer.Port == 0) return $"Modelib 没能打开本机端口（{BridgeServer.UnrecoverableFault}），模型包连不上";
         if (!pkg.Fits(character))
             return $"模型包 {id} 不适用于角色 {character}（适用：{string.Join("、", pkg.Characters!)}）";
         lock (Gate)

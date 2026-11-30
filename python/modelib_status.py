@@ -108,10 +108,12 @@ def request_once(host: str, port: int, req: dict[str, object], timeout: float) -
 
 def main() -> int:
     reject_legacy_env()
-    default_port = int(os.environ.get("MODELIB_PORT", "8765"))
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from modelib_client import find_port  # MODELIB_PORT, else the port the running game published, else 8765
+    default_port = find_port()
     parser = argparse.ArgumentParser(description="Send status / unlock_all request to Modelib.")
     parser.add_argument("--host", default="127.0.0.1", help="Loopback host (default: 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=default_port, help="TCP port (default: MODELIB_PORT or 8765)")
+    parser.add_argument("--port", type=int, default=default_port, help="TCP port (default: MODELIB_PORT, else the running game's bridge.json, else 8765)")
     parser.add_argument("--op", default="status", help="Operation name (default: status)")
     parser.add_argument("--seq", type=int, default=1, help="Sequence number for mutating ops (default: 1)")
     parser.add_argument("--timeout", type=float, default=30.0, help="Per-request socket timeout in seconds")

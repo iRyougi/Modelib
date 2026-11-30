@@ -24,7 +24,7 @@ public enum ModelibControl
 public static class ModelibApi
 {
     /// <summary>Version of this C# API (semantic versioning; separate from the wire protocol).</summary>
-    public const string Version = "0.2.0";
+    public const string Version = "0.2.1";
 
     /// <summary>Wire protocol spoken to external models, e.g. "modelib/1".</summary>
     public static string Protocol => global::Modelib.Protocol.ProtocolV1.Name;
@@ -68,7 +68,8 @@ public static class ModelibApi
     /// <summary>
     /// Asks the connected advisor model about the decision in front of the player, without doing anything in the game.
     /// <paramref name="onAnswer"/> runs on the main thread with JSON:
-    /// <c>{"request_id", "choice": descriptor|null, "choice_index": n|null, "scores": [..]|null, "note": text|null}</c>,
+    /// <c>{"request_id", "choice": descriptor|null, "choice_index": n|null, "scores": [..]|null, "note": text|null,
+    /// "values": {name: number}|null}</c> (values: the model's estimates; "run_win" and "fight_win" are win probabilities 0-1),
     /// or <c>{"request_id", "error": "..."}</c> (no_advisor, model_in_control, not_ready, unsupported, timeout, advisor_disconnected, ...).
     /// Supported decisions: Combat, Map, CardReward, Rewards, Event, RestSite, Shop, Treasure.
     /// </summary>
