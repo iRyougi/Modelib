@@ -11,8 +11,24 @@ Modelib 是《杀戮尖塔2》（Slay the Spire 2）的一个 mod，用来把各
 - **Modelib Autoplay（F8 接管 / F9 选模型面板）**：https://steamcommunity.com/sharedfiles/filedetails/?id=3848197697
 - **Modelib Runtime: ONNX & Python（通用轻量运行环境）**：https://steamcommunity.com/sharedfiles/filedetails/?id=3848566167
 - **Modelib Runtime: AlphaDefect PyTorch（AlphaDefect 权重运行环境）**：https://steamcommunity.com/sharedfiles/filedetails/?id=3848566270
+- **示例模型包 — Renaissance Silent（进阶 10 静默猎手 AI）**：https://steamcommunity.com/sharedfiles/filedetails/?id=3848605289
 
-**接入你的模型**：读 [`docs/INTEGRATION.md`](docs/INTEGRATION.md)。想让玩家拷进 `mods/` 就能用，把模型做成**模型包**（§9）。最快的路线是拷 [`python/modelib_client.py`](python/modelib_client.py)（单文件、只用标准库），照 [`examples/random_agent.py`](examples/random_agent.py) 写一个智能体。
+## 按角色快速导览
+
+| 你是谁 | 看哪里 | 核心体验 |
+|---|---|---|
+| **普通玩家** | 下方「玩家三步上手」 | 创意工坊订阅模型（自动提示连带订阅前置）→ 进游戏按 **F8** 托管/收回、按 **F9** 选模型与切换「整局 / 仅战斗」 |
+| **模型开发者** | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) §1、§5、§9 | 非 AlphaDefect 作者用 `python/modelib_pack.py` 打出几 MB 的 `.onnx + agent.py` 工坊包（免打 PyInstaller）；AlphaDefect 作者直接发纯 `.pt` 权重包 |
+| **下游 Mod 开发者** | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) §8 | 通过 `ModelibApi 0.4.0` 读取玩家局面快照、请求候选级建议（自动回传 `decision`/`candidates`/`candidate_values`/`meta`，且切换顾问不会打断正在 `play` 的模型）或控制托管 |
+
+## 玩家三步上手（无需装 Python、无需编译）
+
+1. **订阅模型与前置**：在 Steam 创意工坊订阅你想用的 AI 模型包，按 Steam 弹窗提示把「必需物品」（`Modelib`、`Modelib Autoplay` 及对应 `Modelib Runtime`）一并订阅（若用 QQ 群离线包，解压到游戏目录 `mods/` 下即可）。
+2. **启用 Mod**：启动《杀戮尖塔2》，在游戏 Mod 菜单勾选启用上述 Mod。
+3. **快捷键操作**：
+   - **F8**：让当前选中的 AI 模型接管对局；再按一次 **F8** 立刻拿回控制权，对局原样继续。
+   - **F9**：打开悬浮控制面板——在多个已安装模型之间点选切换 `Play`（代打）与 `Advise`（建议）模型、一键切换 **「整局托管 / 仅托管战斗」**、热刷新模型列表；若漏装了对应的共享 Runtime，面板会直接提供按钮一键唤起 Steam 创意工坊订阅页。
+   - **拖拽导入纯权重包（可选）**：本地调试时，可直接把纯数据 `.modelpack` / `.zip` 拖进游戏窗口异步热导入（自动存入 `%APPDATA%\Modelib\models\`，同 `id` 优先覆盖旧版，严禁且拒绝任何可执行文件或脚本）。
 
 ## 现状
 

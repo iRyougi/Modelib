@@ -2,13 +2,13 @@
  "files": {
   ".gitignore": "8fd4996f41373fb8b917524d78a675539d55e60937cab8249bfb156e950f9bd1",
   "LICENSE": "5bd50628e976024f73ebd862baafe06e53c29aba7434bcabc5d1763d8f7024d7",
-  "README.md": "54e8f1875fb90145a568f9dc043e47c6a7932ba7aad17b87783046d905b7a3e1",
+  "README.md": "9cd87b88de952355869c347b9c6df618891d58c34fd271f73af914f2741955d5",
   "THIRD_PARTY_NOTICES.md": "1216f2cc7eed211dd652dc3a60939b0dd8984d2ff63f2c13c1980d63bb211024",
   "autoplay/Modelib.Autoplay/Autoplay.cs": "cf71ce8000d3640556a18f34fb92af65b4e3018e5d5afe8eb7bfc5c1cde55a67",
   "autoplay/Modelib.Autoplay/Modelib.Autoplay.csproj": "1cdfd4494549d5a82634b02d486aa99b9d168efb8267885b4033993f679d9c27",
   "autoplay/Modelib.Autoplay/Modelib.Autoplay.json": "407656f0412842561f181414670466821160c96f76e962bd4a1fc2ee12215963",
   "docs/DECISIONS.md": "5262bcfc5bd03fac4bdfd90e470b2c904e083c6f3b74b059494b5646dd9bc4c7",
-  "docs/INTEGRATION.md": "c5b7248030898d4a02f38f8df19ddd41dc43f94531239d4d03dcf37ac96197bf",
+  "docs/INTEGRATION.md": "6ba6ec2da54c0edf74d84c637d0c3a2b1dfc7ce406f2688bd48bab3a8fc71348",
   "examples/Modelib.Adapters.Example/KindCountAdapter.cs": "5806fc7557cf641ef9a575909ef3e0da68072e444b61fd24b5f97c678a90bb82",
   "examples/Modelib.Adapters.Example/Modelib.Adapters.Example.csproj": "f1981284b3a9dcc69c73c0cb264390cff79e50f304b4760dc5e4c99e43348d09",
   "examples/advisor_agent.py": "fb6617ea9b86e698032ff0b4c2b27ed770c688663ff792c49190e62df64dfd23",
@@ -116,5 +116,5 @@
   "vendor/alphadefect/engine/catalog/no_downside_relics.txt": "66a465343a09b5e48675816631a83e31320fa0193d992ffa9f198aead4339935",
   "vendor/alphadefect/engine/catalog/vocab.txt": "a6fa3596e6e4e570f3bd00ab596fcc6e5dd595d472a3ec08f9bc24aba8079c8b"
  },
- "source_commit": "eacd7ce3ba85afdc40cd7d28c4372a7130c59b4f"
+ "source_commit": "7d42d09aa5cb42c3f5d0584c7e6ad6db1eea675a"
 }
