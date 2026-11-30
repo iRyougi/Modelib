@@ -134,7 +134,27 @@ public sealed class MyAdapter : IObservationAdapter
 }
 ```
 
-`IObservationEncoder.Encode(RunSession, Decision)` 在主线程、编码写保护之内调用，只读游戏对象，返回你的字节。编译成 dll 放进隔离副本的 `mods/Modelib/adapters/`，客户端启动时加载，加载失败会写进 `status` 和 `hello` 的 `adapter_problems`。适配器参数只接受你自己列出的名字（`ProtocolV1.RejectUnknownAdapterParams`）。完整示例见 [`examples/Modelib.Adapters.Example`](../examples/Modelib.Adapters.Example)。
+`IObservationEncoder.Encode(RunSession, Decision)` 在主线程、编码写保护之内调用，只读游戏对象，返回你的字节。适配器参数只接受你自己列出的名字（`ProtocolV1.RejectUnknownAdapterParams`）。完整示例见 [`examples/Modelib.Adapters.Example`](../examples/Modelib.Adapters.Example)。
+
+分发和加载有两种方式，共享同一套 SHA-256 比赛白名单（`MODELIB_ADAPTER_SHA256`）与故障上报（`status`/`hello` 的 `adapter_problems`）：
+
+1. **本地插件目录**：把编译好的 `.dll` 放进 `mods/Modelib/adapters/`（在 `hello`/`status` 里 `source` 记为 `plugin:<文件名>`）。
+2. **独立 Mod / 创意工坊分发（推荐）**：把插件打成依赖 `Modelib` 的独立 Mod，在 Mod 清单里声明 `"modelib_adapter"`（`has_dll` 与 `has_pck` 均可为 `false`，路径必须位于 Mod 目录内且为 `.dll`；支持 `"assembly"` 单路径或 `"assemblies"` 数组；`source` 记为 `mod:<modId>/<相对路径>`）：
+
+   ```json
+   {
+     "id": "Modelib.Adapter.MyFormat",
+     "name": "Modelib adapter: MyFormat",
+     "version": "1.0.0",
+     "has_pck": false,
+     "has_dll": false,
+     "dependencies": [{"id": "Modelib", "min_version": "0.9.1"}],
+     "affects_gameplay": false,
+     "modelib_adapter": {"assembly": "adapter/MyAdapter.dll"}
+   }
+   ```
+
+   安全边界：`"modelib_adapter"` 仅从已启用的游戏 Mod 清单加载，用户目录 `%APPDATA%\Modelib\models\` 与拖拽导入的 `.modelpack` / `.zip` 严禁包含或加载任何观测适配器程序集。比赛模式下 `MODELIB_ADAPTER_SHA256` 仅校验 Modelib 加载的适配器程序集；若插件 Mod 同时声明 `"has_dll": true`，其主 DLL 由游戏本体直接加载，不受该白名单管辖，因此纯观测适配器 Mod 建议保持 `"has_dll": false`。
 
 ## 8. 在 Modelib 上写别的 mod（C# 接口）
 

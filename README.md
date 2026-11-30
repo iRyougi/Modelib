@@ -109,7 +109,7 @@ hello 里选 `{"id":"alphadefect"}`，需要时加 `"obs_format": N`（N 为 19�
 | `MODELIB_PORT` | 固定本机控制端口（也可写在配置文件的 `port`）；被占用时自动改用系统分配的端口 | 不设：每次由系统分配空闲端口，写在 `%APPDATA%\Modelib\bridge.json` |
 | `MODELIB_AD_CATALOG_DIR` | 改用另一份 AlphaDefect catalog（也可写在配置文件的 `catalog_dir`） | 随 mod 附带的 `mods/Modelib/catalog/` |
 | `MODELIB_AD_NO_FIX113` | `1` 时关闭 AlphaDefect 编码器的 v0.113.0 观测修正（按进程生效，换取值要重启客户端） | 未设置（修正打开） |
-| `MODELIB_COMPETITION` | `1` 为比赛模式：拒绝一切测试加速；插件只在 sha256 列入 `MODELIB_ADAPTER_SHA256` 时加载 | 未设置 |
+| `MODELIB_COMPETITION` | `1` 为比赛模式：拒绝一切测试加速；插件（`mods/Modelib/adapters/*.dll` 与 Mod 清单的 `modelib_adapter`）只在 sha256 列入 `MODELIB_ADAPTER_SHA256` 时加载 | 未设置 |
 | `MODELIB_ADAPTER_SHA256` | 比赛模式下允许加载的插件 sha256（逗号分隔） | 空 |
 | `MODELIB_TEST_FAST_MODE` | 测试加速：`instant` 为游戏设置里的瞬时档（启动客户端前设置） | `fast` |
 | `MODELIB_TEST_TIMESCALE` | 测试加速：引擎速率倍数 1–4（启动客户端前设置） | `1` |

@@ -1,31 +1,33 @@
-using System.Reflection;
 using System.Runtime.Loader;
-using System.Security.Cryptography;
 using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Modding;
 
 namespace Modelib.Adapters;
 
 /// <summary>
-/// Built-in adapters plus plugin assemblies from <c>&lt;Modelib.dll dir&gt;/adapters/*.dll</c>, loaded into the same
-/// AssemblyLoadContext as Modelib (the game's ModManager loads mods into its own context with LoadFromAssemblyPath),
-/// so plugins see the same Modelib and game types.
+/// Built-in adapters plus plugin assemblies from <c>&lt;Modelib.dll dir&gt;/adapters/*.dll</c> and enabled game mods
+/// declaring <c>"modelib_adapter"</c> in their mod manifest, loaded into the same AssemblyLoadContext as Modelib (the
+/// game's ModManager loads mods into its own context with LoadFromAssemblyPath), so plugins see the same Modelib and
+/// game types.
 /// Competition mode (MODELIB_COMPETITION=1) loads a plugin only when its SHA-256 is listed in MODELIB_ADAPTER_SHA256
 /// (comma separated); everything skipped or failed is reported in status and hello instead of being dropped silently.
 /// </summary>
 internal static class AdapterRegistry
 {
     public const string PluginDirName = "adapters";
-    public const string AllowListEnvVar = "MODELIB_ADAPTER_SHA256";
+    public const string AllowListEnvVar = AdapterPluginLoader.AllowListEnvVar;
 
     public sealed record Entry(IObservationAdapter Adapter, string Source, string? Sha256);
 
     private static readonly object Gate = new();
     private static Dictionary<string, Entry>? _entries;
+    private static IReadOnlyDictionary<string, Entry> _snapshot = new Dictionary<string, Entry>(StringComparer.Ordinal);
     private static readonly List<string> Problems = new();
+    private static readonly AdapterPluginLoader.ScanState PluginScanState = new();
 
     public static IReadOnlyDictionary<string, Entry> Entries
     {
-        get { EnsureLoaded(); return _entries!; }
+        get { EnsureLoaded(); return _snapshot; }
     }
 
     public static IReadOnlyList<string> LoadProblems
@@ -33,10 +35,16 @@ internal static class AdapterRegistry
         get { EnsureLoaded(); lock (Gate) return Problems.ToArray(); }
     }
 
-    public static Entry Get(string id) =>
-        Entries.TryGetValue(id, out var e)
+    /// <summary>Incrementally scans any newly loaded game mods for <c>"modelib_adapter"</c> plugins without disturbing open encoders.</summary>
+    public static void ScanNewModPlugins() => EnsureLoaded();
+
+    public static Entry Get(string id)
+    {
+        var entries = Entries;
+        return entries.TryGetValue(id, out var e)
             ? e
-            : throw new NotSupportedException($"未知的观测适配器 \"{id}\"（可用：{string.Join("、", Entries.Keys)}）。");
+            : throw new NotSupportedException($"未知的观测适配器 \"{id}\"（可用：{string.Join("、", entries.Keys)}）。");
+    }
 
     public static IReadOnlyList<Dictionary<string, object?>> DescribeAll() =>
         Entries.Values.Select(e => new Dictionary<string, object?>
@@ -65,80 +73,79 @@ internal static class AdapterRegistry
     {
         lock (Gate)
         {
-            if (_entries != null) return;
-            var entries = new Dictionary<string, Entry>(StringComparer.Ordinal);
-            Add(entries, new AlphaDefectAdapter(), "builtin", null);
-            Add(entries, new NoneAdapter(), "builtin", null);
-            LoadPlugins(entries);
-            _entries = entries;
+            bool changed = false;
+            if (_entries == null)
+            {
+                _entries = new Dictionary<string, Entry>(StringComparer.Ordinal);
+                changed |= Add(_entries, new AlphaDefectAdapter(), "builtin", null);
+                changed |= Add(_entries, new NoneAdapter(), "builtin", null);
+            }
+            changed |= LoadPluginsLocked(_entries);
+            if (changed)
+                _snapshot = new Dictionary<string, Entry>(_entries, StringComparer.Ordinal);
         }
     }
 
-    private static void Add(Dictionary<string, Entry> entries, IObservationAdapter adapter, string source, string? sha)
+    private static bool Add(Dictionary<string, Entry> entries, IObservationAdapter adapter, string source, string? sha)
     {
         if (entries.ContainsKey(adapter.Id))
         {
             Problems.Add($"{source}: 适配器 id \"{adapter.Id}\" 重复，已跳过");
-            return;
+            return false;
         }
         entries[adapter.Id] = new Entry(adapter, source, sha);
+        return true;
     }
 
-    private static void LoadPlugins(Dictionary<string, Entry> entries)
+    private static bool LoadPluginsLocked(Dictionary<string, Entry> entries)
     {
         string? modDir = Path.GetDirectoryName(typeof(AdapterRegistry).Assembly.Location);
-        if (string.IsNullOrEmpty(modDir)) return;
-        string pluginDir = Path.Combine(modDir, PluginDirName);
-        if (!Directory.Exists(pluginDir)) return;
-
-        bool competition = TestSpeed.Competition;
-        var allowed = (Environment.GetEnvironmentVariable(AllowListEnvVar) ?? "")
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(s => s.ToLowerInvariant())
-            .ToHashSet(StringComparer.Ordinal);
+        string? pluginDir = string.IsNullOrEmpty(modDir) ? null : Path.Combine(modDir, PluginDirName);
+        var allowed = AdapterPluginLoader.ParseAllowList(Environment.GetEnvironmentVariable(AllowListEnvVar));
         var context = AssemblyLoadContext.GetLoadContext(typeof(AdapterRegistry).Assembly) ?? AssemblyLoadContext.Default;
+        bool addedAny = false;
 
-        foreach (string path in Directory.GetFiles(pluginDir, "*.dll").OrderBy(p => p, StringComparer.Ordinal))
+        AdapterPluginLoader.LoadAll<IObservationAdapter>(
+            pluginDir,
+            EnumerateLoadedMods(),
+            modDir,
+            context,
+            TestSpeed.Competition,
+            allowed,
+            (adapter, source, sha) =>
+            {
+                bool added = Add(entries, adapter, source, sha);
+                addedAny |= added;
+                return added;
+            },
+            Problems,
+            onLoaded: (name, count, sha) => Log.Info($"[Modelib] Loaded {count} adapter(s) from plugin {name} (sha256={sha})."),
+            onError: (name, ex) => Log.Error($"[Modelib] Failed to load adapter plugin {name}: {ex}"),
+            state: PluginScanState);
+
+        return addedAny;
+    }
+
+    private static IReadOnlyList<AdapterPluginLoader.ModDir> EnumerateLoadedMods()
+    {
+        var mods = new List<AdapterPluginLoader.ModDir>();
+        try
         {
-            string name = Path.GetFileName(path);
-            try
+            var loaded = ModManager.Mods;
+            if (loaded == null) return mods;
+            foreach (var mod in loaded)
             {
-                // Hash and load the same bytes, so a file swapped between the allow-list check and the load cannot slip in.
-                byte[] bytes = File.ReadAllBytes(path);
-                string sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-                if (competition && !allowed.Contains(sha))
-                {
-                    Problems.Add($"{name}: 比赛模式下 sha256 {sha} 不在 {AllowListEnvVar} 白名单里，未加载");
+                if (mod.state != ModLoadState.Loaded || string.IsNullOrEmpty(mod.path) || mod.manifest?.id is not { } modId)
                     continue;
-                }
-                Assembly asm = context.LoadFromStream(new MemoryStream(bytes));
-                int found = 0;
-                foreach (Type t in asm.GetExportedTypes())
-                {
-                    if (t.IsAbstract || !typeof(IObservationAdapter).IsAssignableFrom(t) || t.GetConstructor(Type.EmptyTypes) == null)
-                        continue;
-                    try
-                    {
-                        Add(entries, (IObservationAdapter)Activator.CreateInstance(t)!, $"plugin:{name}", sha);
-                        found++;
-                    }
-                    catch (Exception ex)
-                    {
-                        // fail-open: other adapter types in the same plugin stay usable; this one is reported in status/hello.
-                        Problems.Add($"{name}: 适配器类型 {t.FullName} 初始化失败 {ex.GetBaseException().GetType().Name}: {ex.GetBaseException().Message}");
-                    }
-                }
-                if (found == 0)
-                    Problems.Add($"{name}: 没有找到实现 IObservationAdapter 的公开类型");
-                else
-                    Log.Info($"[Modelib] Loaded {found} adapter(s) from plugin {name} (sha256={sha}).");
-            }
-            catch (Exception ex)
-            {
-                // fail-open: one broken plugin must not take the built-in adapters down; the failure is reported in status/hello.
-                Problems.Add($"{name}: 加载失败 {ex.GetBaseException().GetType().Name}: {ex.GetBaseException().Message}");
-                Log.Error($"[Modelib] Failed to load adapter plugin {name}: {ex}");
+                string dir = Directory.Exists(mod.path) ? mod.path : Path.GetDirectoryName(mod.path) ?? mod.path;
+                mods.Add(new AdapterPluginLoader.ModDir(modId, dir));
             }
         }
+        catch (Exception ex)
+        {
+            // fail-open: ModManager may be unavailable outside the live client or early in boot; built-in and local plugins still load.
+            Log.Error($"[Modelib] Failed to enumerate loaded mods for modelib_adapter plugins: {ex}");
+        }
+        return mods;
     }
 }
