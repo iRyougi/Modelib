@@ -65,6 +65,18 @@ public sealed class ModelPackValidatorTests : IDisposable
         Assert.Equal(installed, installed2);
         Assert.Equal("pt-v2", File.ReadAllText(Path.Combine(installed2, "weights", "model.pt")));
 
+        // A staged folder name that would resolve to the models dir itself must be refused without deleting anything.
+        string stray = Path.Combine(_tempRoot, "stray");
+        Directory.CreateDirectory(stray);
+        Assert.Throws<ArgumentException>(() =>
+            ModelPackValidator.CommitStagedPack(new ModelPackValidator.StagedPack("x", "...", stray), userModels));
+        Assert.True(File.Exists(Path.Combine(installed2, "weights", "model.pt")), "models dir must survive a \"...\" folder name");
+
+        // Hand-copied folders are re-checked at load time: a script dropped next to the weights is reported.
+        Assert.Null(ModelPackValidator.FindDisallowedUserPackFile(installed2));
+        File.WriteAllText(Path.Combine(installed2, "agent.py"), "print('x')");
+        Assert.Equal("agent.py", ModelPackValidator.FindDisallowedUserPackFile(installed2));
+
         using var doc = JsonDocument.Parse(manifest1);
         var parsed = ModelPackValidator.ParsePackage(doc.RootElement, installed2, "user");
         Assert.Contains("0.45", parsed.MetaJson);
@@ -94,6 +106,9 @@ public sealed class ModelPackValidatorTests : IDisposable
     [InlineData("""{"id":"a","name":"a","version":"1","roles":["play"],"runtime":"rt","weights":"../outside.pt"}""")]              // weights path traversal
     [InlineData("""{"id":"a","name":"a","version":"1","roles":["play"],"runtime":"rt","weights":"missing.pt"}""")]                 // missing weight file
     [InlineData("""{"modelib_runtime":{"id":"rt","name":"rt","version":"1","command":["r.exe"]}}""")]                              // runtime forbidden in user archive
+    [InlineData("""{"id":"...","name":"a","version":"1","roles":["play"],"runtime":"rt","weights":"m.pt"}""")]                     // all-dot id resolves to the models dir itself on Windows
+    [InlineData("""{"id":"a.","name":"a","version":"1","roles":["play"],"runtime":"rt","weights":"m.pt"}""")]                      // trailing dot aliases "a" on Windows
+    [InlineData("""{"id":"../x","name":"a","version":"1","roles":["play"],"runtime":"rt","weights":"m.pt"}""")]                    // id used as folder / log name
     public void StageArchive_RejectsCommandRuntimeAndEscapingWeights(string badManifest)
     {
         string zip = BuildZip("badmf_" + Guid.NewGuid().ToString("N") + ".modelpack",

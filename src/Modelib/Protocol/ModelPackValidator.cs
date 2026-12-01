@@ -46,6 +46,20 @@ public static class ModelPackValidator
     public sealed record StagedPack(string Id, string SafeFolderName, string ContentRoot);
 
     /// <summary>
+    /// Model and runtime ids double as folder names (user model directory) and log file names, so they must be a single
+    /// safe path segment: ASCII letters, digits, <c>.</c>, <c>_</c>, <c>-</c>; starting with a letter or digit; not ending
+    /// with <c>.</c> (Windows strips trailing dots, so <c>"..."</c> would resolve to the parent directory and <c>"a."</c> to <c>"a"</c>).
+    /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex SafeIdPattern =
+        new(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    public static bool IsSafeId(string? id) => id != null && SafeIdPattern.IsMatch(id) && !id.EndsWith('.');
+
+    private static string RequireSafeId(string id, string kind) =>
+        IsSafeId(id) ? id : throw new ArgumentException(
+            $"{kind} id \"{id}\" 不合法：只能用英文字母、数字、点、下划线、连字符，以字母或数字开头，不能以点结尾，最长 64 个字符。");
+
+    /// <summary>
     /// Resolves <paramref name="relativePath"/> inside <paramref name="baseDir"/> and throws if it is rooted, escapes
     /// <paramref name="baseDir"/> lexically (using platform-native case sensitivity), or escapes via a symlink/junction.
     /// </summary>
@@ -218,7 +232,7 @@ public static class ModelPackValidator
         var commands = ParsePlatformCommands(r);
         if ((command == null || command.Length == 0) && commands == null)
             throw new ArgumentException("必须提供非空 command 或 commands（按平台）字段");
-        return new RuntimeManifest(Str(r, "id"), Str(r, "name"), Str(r, "version"),
+        return new RuntimeManifest(RequireSafeId(Str(r, "id"), "运行环境"), Str(r, "name"), Str(r, "version"),
             command is { Length: > 0 } ? command : null, Opt(r, "description"), dir, source,
             ParseWorkshopId(r, "workshop_id"), commands);
     }
@@ -320,7 +334,7 @@ public static class ModelPackValidator
             ? metaProp.GetRawText() : null;
 
         return new PackageManifest(
-            Str(r, "id"), Str(r, "name"), Str(r, "version"), roles.Distinct().ToArray(),
+            RequireSafeId(Str(r, "id"), "模型包"), Str(r, "name"), Str(r, "version"), roles.Distinct().ToArray(),
             command is { Length: > 0 } ? command : null, runtimeId, weights,
             Arr(r, "characters"), Opt(r, "description"), dir, catalog, metaJson, source,
             entry, runtimeWorkshopId, commands);
@@ -386,10 +400,30 @@ public static class ModelPackValidator
         return new StagedPack(manifest.Id, safeFolder, contentRoot);
     }
 
+    /// <summary>
+    /// Returns the first file under <paramref name="packDir"/> (relative path) that is not on the pure-data allowlist,
+    /// or <c>null</c>. Applied when loading <c>%APPDATA%/Modelib/models</c>, because users can drop folders there by hand
+    /// without going through <see cref="StageAndValidateUserArchive"/>.
+    /// </summary>
+    public static string? FindDisallowedUserPackFile(string packDir)
+    {
+        foreach (string file in Directory.EnumerateFiles(packDir, "*", SearchOption.AllDirectories))
+        {
+            if (!IsAllowedUserPackFile(Path.GetFileName(file)))
+                return Path.GetRelativePath(packDir, file);
+        }
+        return null;
+    }
+
     public static string CommitStagedPack(StagedPack staged, string userModelsDir)
     {
         Directory.CreateDirectory(userModelsDir);
-        string targetDir = Path.Combine(userModelsDir, staged.SafeFolderName);
+        string modelsFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(userModelsDir));
+        string targetDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(modelsFull, staged.SafeFolderName)));
+        // Fail closed: the target must be a direct child of the models directory, never the directory itself or outside it.
+        if (!IsSafeId(staged.SafeFolderName)
+            || !string.Equals(Path.GetDirectoryName(targetDir), modelsFull, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"模型包目录名不合法：\"{staged.SafeFolderName}\"");
         if (Directory.Exists(targetDir))
         {
             try
@@ -412,6 +446,21 @@ public static class ModelPackValidator
     /// </summary>
     public static PackageManifest? ParseUserDirectoryPack(string subDir, ICollection<string> problems)
     {
+        // Hand-copied folders bypass import validation, so the pure-data allowlist is enforced again at load time.
+        string? disallowed;
+        try { disallowed = FindDisallowedUserPackFile(subDir); }
+        catch (Exception ex)
+        {
+            // fail-open: unreadable user subdirectory is recorded in problems without blocking other packs.
+            problems.Add($"{subDir}: 无法检查目录内容：{ex.Message}");
+            return null;
+        }
+        if (disallowed != null)
+        {
+            problems.Add($"{subDir}: 用户模型目录只允许纯权重与数据文件，发现不允许的文件 \"{disallowed}\"，已跳过。");
+            return null;
+        }
+
         string[] jsonFiles;
         try
         {
@@ -475,8 +524,8 @@ public static class ModelPackValidator
 
     public static string SanitizeFolderName(string id)
     {
-        string safe = string.Concat(id.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.' ? c : '_'));
-        return safe is "." or ".." or "" ? "pack_" + Guid.NewGuid().ToString("N")[..8] : safe;
+        // Ids are already validated by ParsePackage; this is defence in depth for callers that pass raw strings.
+        return IsSafeId(id) ? id : "pack_" + Guid.NewGuid().ToString("N")[..8];
     }
 
     private static string Str(JsonElement r, string k) =>

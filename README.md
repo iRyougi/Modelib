@@ -32,7 +32,7 @@ Modelib 是《杀戮尖塔2》（Slay the Spire 2）的一个 mod，用来把各
 
 ## 现状
 
-- 游戏版本：v0.114.0（public-beta）。桥版本 0.10.0，协议 `modelib/1`，候选描述符 v1，可见局面 `visible_state/1`，C# 接口 `ModelibApi` 0.4.0（预览）。
+- 游戏版本：v0.114.0（public-beta）。桥版本 0.10.1，协议 `modelib/1`，候选描述符 v1，可见局面 `visible_state/1`，C# 接口 `ModelibApi` 0.4.0（预览）。
 - 平台：Windows 10/11 x64、macOS（Apple Silicon 与 Intel）。
 - 角色：六个角色都能开局（`DEFECT`、`REGENT`、`SILENT`、`FOOL`、`IRONCLAD`、`NECROBINDER`），只支持单人标准模式整局。
 - 验证：AlphaDefect 格式 19–29 在真实客户端里与 AlphaDefect 的 headless 参照引擎逐帧对拍过，帧逐字节一致（19、20、23、27、28 用公开权重跑整局，其余格式用随机动作跑）。

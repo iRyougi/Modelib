@@ -66,7 +66,11 @@ def main() -> int:
     args = ap.parse_args()
 
     model_dir = Path(os.environ.get("MODELIB_MODEL_DIR") or Path.cwd()).resolve()
-    entry = Path(args.entry).resolve() if args.entry else (model_dir / "agent.py")
+    # No implicit default: only an entry declared by a mod-sourced package (passed as --entry / MODELIB_ENTRY) is executed.
+    # User weight packs never declare "entry", so this runtime refuses them instead of running a stray agent.py.
+    if not args.entry:
+        raise SystemExit("no entry script declared (model.json \"entry\"); modelib-onnx never runs an implicit agent.py")
+    entry = Path(args.entry).resolve()
     if not entry.is_file():
         raise SystemExit(f"entry script not found: {entry}")
 

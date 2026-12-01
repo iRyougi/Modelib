@@ -108,7 +108,7 @@ hello 和 `status` 应答的 `mode` 字段报告当前模式。正式客户端�
 - `run`：角色、进阶、幕与层、房间类型、当前遭遇 `encounter_id`、当前事件 `event_id`、金币、生命、牌组（每张牌含 `type` 与 `rarity`）、遗物（含界面显示的计数）、药水栏、本幕 Boss（地图上画着的）。
 - `map`：整张当前幕地图（节点类型与连线、任务标记）、当前位置、已走过的节点、现在可前往的节点。
 - `combat`（战斗外为 `null`）：回合、能量、星、全部生物（我方与敌方、生命、格挡、能力、**界面显示的**意图与攻击数值）、充能球、手牌（费用、种类 `type`、稀有度 `rarity`、能否打出、目标类型、卡面上显示的伤害/格挡/段数、动态数值字典 `vars`、与 `combat.creatures` 下标对齐的逐目标预计伤害 `target_damage`）、抽牌堆（**只给按 id 排序的内容，不给顺序**）、弃牌堆、消耗堆、打出区。
-- `screen`：界面上不是候选的物品（`shown`）、商店里买不起的商品与差价（`unaffordable`）、选牌提示（最少/最多张数、能否取消、已选）、休息处回血预览 `rest_site`（`heal_amount`、`hp_after_heal`）、事件页状态 `event`、Crystal Sphere 已揭开的格子。
+- `screen`：界面上不是候选的物品（`shown`）、商店里买不起的商品与差价（`unaffordable`）、选牌提示（最少/最多张数、能否取消、已选）、休息处回血预览 `rest_site`（`heal_amount`：本次休息实际能回的血量，已按缺失血量截断；`nominal_heal`：按回血规则算出的名义回血量，未截断）、事件页状态 `event`、Crystal Sphere 已揭开的格子。
 
 **一律不给**：随机数状态、预先生成的遭遇或事件顺序、问号节点进入前的实际房间、商店进入前的商品、抽牌顺序、意图之外的怪物下一招、问号房几率。Crystal Sphere 的物品种类只在它的全部格子都揭开后才给。
 
@@ -164,7 +164,7 @@ Modelib 只做接口：协议、观测适配器、接管与交还。状态显示
 - 可读：`ModelibApi.Version`（C# 接口版本，当前为 `0.4.0`，语义化版本；**现在是 0.x 预览版**，1.0 之前次版本之间仍可能改动，1.0 起同一主版本内只增不改）、`Protocol`、`Mode`、`Port`、`CatalogLoaded`、`Control`（`Waiting` / `Player` / `Model`）、`CurrentDecisionJson`（模型手上还没回答的那一帧的帧头 JSON：决策、候选描述符，模型声明了 visible_state 时还有局面；没有时为 null）、`WaitingForPlayer`（模型正在等玩家处理范围外的决策）。
 - 事件：`ControlChanged`（控制方变化）、`DecisionReady`（一帧交给模型时，参数为帧头 JSON）、`DecisionTaken`（模型的选择执行之后，参数为所选候选的描述符 JSON）。都在主线程触发；订阅者抛出的异常会被记进日志，不影响模型的帧。
 - 方法：`Release()`，立刻把控制交还玩家，对局保持原样。
-- 接管与模型偏好：`RequestPlay()`、`RequestPlay(ModelibPlayOptions)`（可指定 `ModelId`、半托管 `Kinds`、`AutoGold`、`AutoRelics`）、`CancelPlay()`、`PlayRequested`、`SetPreferredModel(role, modelId, character = null)`、`GetPreferredModel(role, character = null)`（读写持久化偏好，见第 9 节）。
+- 接管与模型偏好：`RequestPlay()`、`RequestPlay(ModelibPlayOptions)`（可指定 `ModelId`、半托管 `Kinds`、`AutoGold`、`AutoRelics`）、`CancelPlay()`、`PlayRequested`、`SetPreferredModel(role, modelId)`、`GetPreferredModel(role)`（按角色位 `play` / `advise` 读写偏好；偏好只存在内存里，需要跨重启保留时由调用方自己存，例如 Autoplay 写在它的设置文件里，见第 9 节）。
 - 玩家局面快照：`SnapshotPlayerDecisionJson(includeVisibleState = true)`，在玩家控制期间于主线程只读返回与帧头同构的 JSON（`decision`、`candidates`、`state`）。
 - 建议：`AdvisorConnected`（是否有模型以 `advise` 能力连着）；`RequestAdvice(onAnswer, timeoutMs = 10000[, modelId])`，回调在主线程收到 JSON：`{"request_id","decision","candidates","choice","choice_index","scores","note","values","candidate_values","meta"}`（自带当次请求的 `decision` 与 `candidates`，方便把 `scores`/`candidate_values` 精确对齐到候选；默认与指定 `modelId` 都会按当前对局角色匹配顾问包的 `characters`，且切换 `advise` 模型采取角色隔离，不会停掉正在 `play` 的模型），出错时为 `{"request_id","error"}`；事件 `PlayerDecisionChanged`，玩家控制时，面前的决策换了就触发，参数为决策类型，没有决策时为空串，只在有订阅者时才检查。
 - 诊断与热加载：`Models`（`ModelibModelInfo` 含 `Runtime`、`Weights`、`MetaJson`、`Source`、`MissingRuntimeWorkshopId`，并保留旧版 8 参数构造与 `Deconstruct` 兼容）、`Runtimes`、`ModelProblems`、`AdapterProblems`、`BridgeFault`、`ReloadModels()`、`ImportModelPack(archivePath)`、`ImportModelPackAsync(archivePath, onComplete)`、`ModelsChanged` 事件。
@@ -176,11 +176,11 @@ Modelib 本身不带任何界面元素。
 
 Modelib 协议 `modelib/1` 在同一主版本内保持向后兼容（只增不改），因此升级 Modelib 本体不会破坏已发布的模型包。模型包与共享运行环境的信任边界如下：
 1. **游戏 Mod 目录 / 创意工坊**（`mods/`）：可安装传统的自包含模型包（声明 `"command"`）、共享推理运行环境（声明 `"modelib_runtime"`）或纯权重模型包（声明 `"runtime"` + `"weights"`）。
-2. **用户纯权重目录与窗口拖拽导入**（`%APPDATA%\Modelib\models\<id>\`，macOS/Linux 在 `~/.config/Modelib/`）：**仅接受纯数据权重包**（只含 `model.json` + `.pt`/`.onnx`/`.safetensors` 等数据文件，严禁包含 `.exe`/`.dll`/脚本或 `"command"` 配置）。安装 `Modelib.Autoplay` 后，玩家把 `.modelpack` / `.zip` 拖进游戏窗口即可在后台异步校验解压并热生效，无需重启游戏，并优先覆盖同 `id` 的创意工坊旧版。
+2. **用户纯权重目录与窗口拖拽导入**（`%APPDATA%\Modelib\models\<id>\`，macOS/Linux 在 `~/.config/Modelib/`）：**仅接受纯数据权重包**（只含 `model.json` + `.pt`/`.onnx`/`.safetensors` 等数据文件，严禁包含 `.exe`/`.dll`/脚本或 `"command"` / `"entry"` 配置）。拖拽导入时校验一次，每次加载用户目录时还会按同一份扩展名白名单再查一遍：手动拷进来的文件夹里只要有一个不允许的文件（例如 `agent.py`），整个包就会被跳过，并在问题列表里写明原因。模型 id 同时用作文件夹名，只能用英文字母、数字、点、下划线、连字符，以字母或数字开头，不能以点结尾。安装 `Modelib.Autoplay` 后，玩家把 `.modelpack` / `.zip` 拖进游戏窗口即可在后台异步校验解压并热生效，无需重启游戏，并优先覆盖同 `id` 的创意工坊旧版。
 
 **共享 Runtime + 模型包发布流程（推荐，免手打 PyInstaller）**：
 - **通用轻量运行环境 `Modelib.Runtime.Onnx`**（工坊 ID `3848566167`）：内置 **完整 Python 3.12 标准库**（共 195 个标准库模块，如 `heapq`、`dataclasses`、`bisect`、`statistics`、`csv`、`sqlite3`、`gzip`、`decimal`、`fractions` 等均可直接 `import`）+ `numpy` + `onnxruntime` + `modelib_client`。
-  - 你的模型目录只需放 `model.json`、`agent.py` 与可选的权重文件（如 `policy.onnx` / `.npz` / `.json`）。当 `weights` 为 `.onnx` 时，运行环境会自动创建单线程 CPU `onnxruntime.InferenceSession` 并传入你的回调：
+  - 你的模型目录只需放 `model.json`、`agent.py` 与可选的权重文件（`model.json` 必须用 `"entry": "agent.py"` 显式声明入口，运行环境不会隐式执行目录里的 `agent.py`；因此这条路线只能经游戏 Mod / 创意工坊发布，不能放进用户纯权重目录）（如 `policy.onnx` / `.npz` / `.json`）。当 `weights` 为 `.onnx` 时，运行环境会自动创建单线程 CPU `onnxruntime.InferenceSession` 并传入你的回调：
     ```python
     def init(weights, session, model_dir):  # 可选：启动时调用一次
         ...
