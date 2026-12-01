@@ -4,9 +4,9 @@
   "LICENSE": "5bd50628e976024f73ebd862baafe06e53c29aba7434bcabc5d1763d8f7024d7",
   "README.md": "84fa2446c2d0371e07fbf726fd9e4e085db1460279e6efb35a3282255932dfea",
   "THIRD_PARTY_NOTICES.md": "1216f2cc7eed211dd652dc3a60939b0dd8984d2ff63f2c13c1980d63bb211024",
-  "autoplay/Modelib.Autoplay/Autoplay.cs": "cf71ce8000d3640556a18f34fb92af65b4e3018e5d5afe8eb7bfc5c1cde55a67",
+  "autoplay/Modelib.Autoplay/Autoplay.cs": "c136f8eb1c8d2cca3469a4e969a70cadfba83e24a0aa57a4fcb8422183017f62",
   "autoplay/Modelib.Autoplay/Modelib.Autoplay.csproj": "1cdfd4494549d5a82634b02d486aa99b9d168efb8267885b4033993f679d9c27",
-  "autoplay/Modelib.Autoplay/Modelib.Autoplay.json": "407656f0412842561f181414670466821160c96f76e962bd4a1fc2ee12215963",
+  "autoplay/Modelib.Autoplay/Modelib.Autoplay.json": "4c06b23a9914416e208c806318312989de53b198ee4735526a11b9dac174385e",
   "docs/DECISIONS.md": "5262bcfc5bd03fac4bdfd90e470b2c904e083c6f3b74b059494b5646dd9bc4c7",
   "docs/INTEGRATION.md": "634c838ad5ef34ac059a2d9f95a3d987264b1267c5370ec714f8d837f8a5d82e",
   "examples/Modelib.Adapters.Example/KindCountAdapter.cs": "5806fc7557cf641ef9a575909ef3e0da68072e444b61fd24b5f97c678a90bb82",
@@ -118,5 +118,5 @@
   "vendor/alphadefect/engine/catalog/no_downside_relics.txt": "66a465343a09b5e48675816631a83e31320fa0193d992ffa9f198aead4339935",
   "vendor/alphadefect/engine/catalog/vocab.txt": "a6fa3596e6e4e570f3bd00ab596fcc6e5dd595d472a3ec08f9bc24aba8079c8b"
  },
- "source_commit": "abc379bc3a5360886f5019b2890abc6c4bcf1da6"
+ "source_commit": "ccc11cb64cad7e84a4951acd9766e8380dbfa5b3"
 }

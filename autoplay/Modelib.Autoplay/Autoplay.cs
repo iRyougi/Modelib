@@ -198,6 +198,15 @@ public static class Autoplay
             RebuildPanelContents();
     }
 
+    private static void ResetPanelSizeDeferred()
+    {
+        Callable.From(() =>
+        {
+            if (_panel != null && GodotObject.IsInstanceValid(_panel))
+                _panel.ResetSize();
+        }).CallDeferred();
+    }
+
     private static void EnsureUi()
     {
         if (_label != null && GodotObject.IsInstanceValid(_label)) return;
@@ -208,38 +217,40 @@ public static class Autoplay
         {
             Name = "ModelibAutoplayStatus",
             HorizontalAlignment = HorizontalAlignment.Right,
-            AnchorLeft = 1, AnchorRight = 1, OffsetLeft = -820, OffsetRight = -12, OffsetTop = 6,
-            Modulate = new Color(1, 1, 1, 0.85f),
+            AnchorLeft = 1, AnchorRight = 1, OffsetLeft = -920, OffsetRight = -16, OffsetTop = 8,
+            Modulate = new Color(1, 1, 1, 0.90f),
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
+        _label.AddThemeFontSizeOverride("font_size", 18);
         _layer.AddChild(_label);
 
         var style = new StyleBoxFlat
         {
-            BgColor = new Color(0.08f, 0.10f, 0.14f, 0.94f),
-            BorderColor = new Color(0.32f, 0.42f, 0.56f, 0.9f),
+            BgColor = new Color(0.07f, 0.09f, 0.13f, 0.96f),
+            BorderColor = new Color(0.36f, 0.52f, 0.66f, 0.95f),
             BorderWidthBottom = 1, BorderWidthTop = 1, BorderWidthLeft = 1, BorderWidthRight = 1,
-            CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6, CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6,
-            ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 10, ContentMarginBottom = 10,
+            CornerRadiusBottomLeft = 8, CornerRadiusBottomRight = 8, CornerRadiusTopLeft = 8, CornerRadiusTopRight = 8,
+            ContentMarginLeft = 16, ContentMarginRight = 16, ContentMarginTop = 12, ContentMarginBottom = 12,
         };
         _panel = new PanelContainer
         {
             Name = "ModelibSelectorPanel",
             Visible = false,
             AnchorLeft = 1, AnchorRight = 1,
-            OffsetLeft = -480, OffsetRight = -12, OffsetTop = 32,
+            OffsetLeft = -560, OffsetRight = -16, OffsetTop = 38,
+            CustomMinimumSize = new Vector2(544, 0),
         };
         _panel.AddThemeStyleboxOverride("panel", style);
 
-        var scroll = new ScrollContainer
+        // Place VBoxContainer directly inside PanelContainer so Godot 4 computes natural content height
+        // (ScrollContainer reports vertical minimum height 0 in Godot 4 and collapses auto-sized panels).
+        _panelBody = new VBoxContainer
         {
-            CustomMinimumSize = new Vector2(440, 0),
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(512, 0),
         };
-        _panelBody = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        _panelBody.AddThemeConstantOverride("separation", 6);
-        scroll.AddChild(_panelBody);
-        _panel.AddChild(scroll);
+        _panelBody.AddThemeConstantOverride("separation", 8);
+        _panel.AddChild(_panelBody);
         _layer.AddChild(_panel);
 
         tree.Root.CallDeferred(Node.MethodName.AddChild, _layer);
@@ -249,16 +260,22 @@ public static class Autoplay
     {
         if (_panelBody == null || !GodotObject.IsInstanceValid(_panelBody)) return;
         foreach (Node child in _panelBody.GetChildren())
+        {
+            _panelBody.RemoveChild(child);
             child.QueueFree();
+        }
 
         // Header bar
         var header = new HBoxContainer();
+        header.AddThemeConstantOverride("separation", 8);
         var title = new Label
         {
             Text = "Modelib Models (F8 Play · F9 Close)",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            Modulate = new Color(0.9f, 0.95f, 1.0f),
+            VerticalAlignment = VerticalAlignment.Center,
+            Modulate = new Color(0.92f, 0.96f, 1.0f),
         };
+        title.AddThemeFontSizeOverride("font_size", 17);
         header.AddChild(title);
 
         var scopeBtn = new Button { Text = _combatOnly ? "Scope: Combat Only" : "Scope: Full Run" };
@@ -274,7 +291,7 @@ public static class Autoplay
         rescanBtn.Pressed += () => ModelibApi.ReloadModels();
         header.AddChild(rescanBtn);
 
-        var closeBtn = new Button { Text = "×" };
+        var closeBtn = new Button { Text = "X" };
         closeBtn.Pressed += () => ShowPanel(false);
         header.AddChild(closeBtn);
         _panelBody.AddChild(header);
@@ -295,27 +312,58 @@ public static class Autoplay
         }
         else
         {
+            VBoxContainer listContainer;
+            if (models.Count > 8)
+            {
+                var scroll = new ScrollContainer
+                {
+                    CustomMinimumSize = new Vector2(512, 360),
+                    HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+                };
+                listContainer = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+                listContainer.AddThemeConstantOverride("separation", 6);
+                scroll.AddChild(listContainer);
+                _panelBody.AddChild(scroll);
+            }
+            else
+            {
+                listContainer = _panelBody;
+            }
+
             // "Auto (match character)" option
             var autoRow = new HBoxContainer();
+            autoRow.AddThemeConstantOverride("separation", 6);
             autoRow.AddChild(new Label
             {
                 Text = "Auto-select by character",
                 SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                VerticalAlignment = VerticalAlignment.Center,
                 Modulate = _playModelId == null ? new Color(0.55f, 0.95f, 0.65f) : new Color(0.75f, 0.78f, 0.82f),
             });
-            var autoPlayBtn = new Button { Text = _playModelId == null ? "★ Play" : "Play" };
+            var autoPlayBtn = new Button
+            {
+                Text = _playModelId == null ? "[Selected] Play" : "Play",
+                Modulate = _playModelId == null ? new Color(0.65f, 1.0f, 0.75f) : Colors.White,
+            };
             autoPlayBtn.Pressed += () => SelectModel("play", null);
             autoRow.AddChild(autoPlayBtn);
-            var autoAdvBtn = new Button { Text = _adviseModelId == null ? "★ Advise" : "Advise" };
+            var autoAdvBtn = new Button
+            {
+                Text = _adviseModelId == null ? "[Selected] Advise" : "Advise",
+                Modulate = _adviseModelId == null ? new Color(0.65f, 1.0f, 0.75f) : Colors.White,
+            };
             autoAdvBtn.Pressed += () => SelectModel("advise", null);
             autoRow.AddChild(autoAdvBtn);
-            _panelBody.AddChild(autoRow);
+            listContainer.AddChild(autoRow);
 
             foreach (var m in models)
             {
                 var box = new VBoxContainer();
                 var row = new HBoxContainer();
-                string chars = m.Characters is { Count: > 0 } c ? $" [{string.Join(",", c)}]" : "";
+                row.AddThemeConstantOverride("separation", 6);
+                string chars = m.Characters is { Count: > 0 } c
+                    ? (c.Count >= 6 ? " [All 6]" : $" [{string.Join(",", c)}]")
+                    : "";
                 string runningTag = m.Running ? " (running)" : "";
                 bool isPlay = _playModelId == m.Id;
                 bool isAdv = _adviseModelId == m.Id;
@@ -324,19 +372,29 @@ public static class Autoplay
                 {
                     Text = $"{m.Name} v{m.Version}{chars}{runningTag}",
                     SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-                    Modulate = m.Running ? new Color(0.55f, 0.95f, 0.65f) : Colors.White,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    ClipText = true,
+                    Modulate = (m.Running || isPlay) ? new Color(0.55f, 0.95f, 0.65f) : Colors.White,
                 });
 
                 if (m.Roles.Contains("play"))
                 {
-                    var pBtn = new Button { Text = isPlay ? "★ Play" : "Play" };
+                    var pBtn = new Button
+                    {
+                        Text = isPlay ? "[Selected] Play" : "Play",
+                        Modulate = isPlay ? new Color(0.65f, 1.0f, 0.75f) : Colors.White,
+                    };
                     string id = m.Id;
                     pBtn.Pressed += () => SelectModel("play", id);
                     row.AddChild(pBtn);
                 }
                 if (m.Roles.Contains("advise"))
                 {
-                    var aBtn = new Button { Text = isAdv ? "★ Advise" : "Advise" };
+                    var aBtn = new Button
+                    {
+                        Text = isAdv ? "[Selected] Advise" : "Advise",
+                        Modulate = isAdv ? new Color(0.65f, 1.0f, 0.75f) : Colors.White,
+                    };
                     string id = m.Id;
                     aBtn.Pressed += () => SelectModel("advise", id);
                     row.AddChild(aBtn);
@@ -351,6 +409,7 @@ public static class Autoplay
                     {
                         Text = $"Missing runtime: {m.Runtime}",
                         SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                        VerticalAlignment = VerticalAlignment.Center,
                         Modulate = new Color(1.0f, 0.68f, 0.32f),
                     });
                     string? wsId = ModelibApi.MissingRuntimeWorkshopId(m);
@@ -363,7 +422,7 @@ public static class Autoplay
                     }
                     box.AddChild(warnRow);
                 }
-                _panelBody.AddChild(box);
+                listContainer.AddChild(box);
             }
         }
 
@@ -375,12 +434,14 @@ public static class Autoplay
             {
                 _panelBody.AddChild(new Label
                 {
-                    Text = "⚠ " + prob,
+                    Text = "! " + prob,
                     AutowrapMode = TextServer.AutowrapMode.WordSmart,
                     Modulate = new Color(1.0f, 0.55f, 0.55f),
                 });
             }
         }
+
+        ResetPanelSizeDeferred();
     }
 
     private static void SelectModel(string role, string? id)
