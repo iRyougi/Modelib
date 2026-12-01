@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the shared Modelib.Runtime.Onnx mod folder (full Python stdlib + NumPy + ONNX Runtime + modelib_client).
 
-    python runtimes/onnx/build_onnx_runtime.py --out <dir> [--version 1.0.1] [--workshop-id <id>] [--merge]
+    python runtimes/onnx/build_onnx_runtime.py --out <dir> [--version 1.0.2] [--workshop-id <id>] [--merge]
 
 Places binaries under ``runner/<platform>/`` and writes ``"commands": {"windows": [...], "macos": [...]}`` so Windows
 and macOS builds can be merged into a single cross-platform Workshop Runtime item (--merge keeps existing platforms).
@@ -57,7 +57,7 @@ def _collect_stdlib_modules() -> list[str]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True, help="output parent directory")
-    ap.add_argument("--version", default="1.0.1")
+    ap.add_argument("--version", default="1.0.2")
     ap.add_argument("--runtime-id", default="modelib-onnx")
     ap.add_argument("--workshop-id", default="3848566167")
     ap.add_argument("--merge", action="store_true", help="keep existing runner/<other_platform> folders and merge commands")
