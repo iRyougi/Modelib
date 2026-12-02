@@ -348,7 +348,28 @@ public sealed class RunSession : IDisposable
             _selecting = pc;
             _selected.Clear();
         }
+        return BuildCardSelectDecisionCore(pc, readOnly: false);
+    }
 
+    internal Decision BuildReadOnlyCardSelectDecision(PendingCardChoice pc, IReadOnlyList<int> selectedIndices)
+    {
+        _selecting = pc;
+        _selected.Clear();
+        _selected.AddRange(selectedIndices);
+        return BuildCardSelectDecisionCore(pc, readOnly: true);
+    }
+
+    internal void ClearReadOnlyCardSelect()
+    {
+        _selecting = null;
+        _selected.Clear();
+    }
+
+    private static Task RejectReadOnlyChoice() =>
+        throw new InvalidOperationException("只读建议决策不可执行。");
+
+    private Decision BuildCardSelectDecisionCore(PendingCardChoice pc, bool readOnly)
+    {
         int max = Math.Min(pc.Max, pc.Options.Count);
         int min = Math.Min(pc.Min, max);
         bool upgrade = pc.Info?.Method == "FromDeckForUpgrade" && max > 0;
@@ -368,7 +389,7 @@ public sealed class RunSession : IDisposable
             if (_selected.Contains(i))
                 continue;
             int k = i;
-            d.Add(ActionKind.SelectCard, "选 " + pc.Options[i].Id.Entry, () =>
+            d.Add(ActionKind.SelectCard, "选 " + pc.Options[i].Id.Entry, readOnly ? RejectReadOnlyChoice : () =>
             {
                 _selected.Add(k);
                 if (_selected.Count >= max)
@@ -379,7 +400,7 @@ public sealed class RunSession : IDisposable
 
         if (_selected.Count >= min)
         {
-            d.Add(ActionKind.ConfirmSelection, "确认", () =>
+            d.Add(ActionKind.ConfirmSelection, "确认", readOnly ? RejectReadOnlyChoice : () =>
             {
                 pc.Resolve(_selected.ToList());
                 return Task.CompletedTask;
@@ -388,7 +409,7 @@ public sealed class RunSession : IDisposable
 
         if (cancel)
         {
-            d.Add(ActionKind.Leave, "取消", () =>
+            d.Add(ActionKind.Leave, "取消", readOnly ? RejectReadOnlyChoice : () =>
             {
                 _cancelRoom = State.CurrentRoom;
                 pc.Resolve(Array.Empty<int>());

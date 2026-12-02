@@ -67,7 +67,7 @@ python examples/random_agent.py --seed MYSEED01 --character SILENT
 - `{"op":"advice_wait","wait_timeout_ms":30000}`：等下一个建议请求。有请求时回一帧，格式和普通帧一样，帧头多了 `advice: true` 和 `request_id`；超时回 `{"timeout": true}`，接着再等就行。
 - `{"op":"advice","request_id":"a1","choice":描述符,"scores":[…],"note":"…","values":{"fight_win":0.58},"candidate_values":[…],"meta":{…}}`：回答。`choice` 必须是这一帧里的某个候选，`scores` 的长度必须等于候选数，`note` 是一段文本，`values` 是模型对当前局面的估计（名字 → 有限数字，最多 16 项，名字 1–32 个字符），`candidate_values` 为与候选等长的可选逐候选指标数组，`meta` 为透传给请求方 mod 的任意 JSON 对象（上限 64 KiB）；六项至少给一项，不合格会回错误。`values` 里保留两个名字：`run_win`（赢下整局的概率）和 `fight_win`（赢下当前这场战斗的概率），都必须在 0–1 之间；其他名字由模型自己定义，例如原始价值头输出 `value`。AlphaDefect 格式的模型包给 `value`（整局价值头原值，单位是训练奖励、含塑形，不是概率）和战斗中的 `fight_win`（战斗价值头换算的近似概率），不给 `run_win`。
 - 只在模型没控制对局时提供建议（玩家控制，或者只托管部分决策时轮到玩家）。模型控制部分决策期间，建议连接必须用和控制连接相同的适配器。
-- 支持的决策：`Combat`、`Map`、`CardReward`、`Rewards`、`Event`、`RestSite`、`Shop`、`Treasure`（宝箱打开之后）。其他决策（游戏的选牌弹窗、捆包、Crystal Sphere）回 `unsupported`。
+- 支持的决策：`Combat`、`CardSelect`（原生选牌弹窗与手牌选牌态）、`Map`、`CardReward`、`Rewards`、`Event`、`RestSite`、`Shop`（含假商人）、`Treasure`（宝箱打开之后）。其他决策（捆包、Crystal Sphere）回 `unsupported`。
 - 同一时刻只能有一个建议连接，它可以和控制连接属于同一个模型进程。最小示例见 [`examples/advisor_agent.py`](../examples/advisor_agent.py)。
 
 **`seq` 与重发**：每个写操作（`reset`、`step`）带一个新的 `seq`。超时后可以用同一个 `seq` 把同一个请求逐字节原样重发，得到的是第一次的结果（失败的也一样），不会执行两次。同一时刻只允许一个连接持有写权限。

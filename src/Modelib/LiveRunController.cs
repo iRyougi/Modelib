@@ -39,6 +39,7 @@ using Sts2Headless;
 
 using Modelib.Adapters;
 using Modelib.Protocol;
+using Modelib.Session;
 
 namespace Modelib;
 
@@ -707,31 +708,44 @@ internal static class LiveRunController
         ThrowIfActionExecutorQueueFaulted();
         var extraCards = CollectExtraOfferedCards(session, settledKind, settledScreenNode, activePendingRewards);
 
-        var (builtDecision, adapterBytes, visibleState) = EncodingWriteGuard.RunProtected(state, $"{tag}:{settledKind}", () =>
+        Decision builtDecision;
+        byte[] adapterBytes;
+        Dictionary<string, object?>? visibleState;
+        try
         {
-            Decision d = settledKind switch
+            (builtDecision, adapterBytes, visibleState) = EncodingWriteGuard.RunProtected(state, $"{tag}:{settledKind}", () =>
             {
-                ReadyKind.Stuck => new Decision(DecisionKind.Stuck) { Context = settledReason },
-                ReadyKind.GameOver => session.BuildGameOverDecision(),
-                ReadyKind.CardSelect => session.BuildCardSelectDecision(session.Selector.Pending!),
-                ReadyKind.CardReward => session.BuildCardRewardDecision((NCardRewardSelectionScreen)settledScreenNode!),
-                ReadyKind.Bundle => session.BuildBundleDecision((NChooseABundleSelectionScreen)settledScreenNode!),
-                ReadyKind.Rewards => session.BuildRewardsDecision((NRewardsScreen)settledScreenNode!, activePendingRewards!),
-                ReadyKind.Minigame => session.BuildCrystalSphereDecision(FakeScreens.CrystalSphere!),
-                ReadyKind.Combat => session.BuildCombatDecision(),
-                ReadyKind.Event => session.BuildEventDecision(RunManager.Instance.EventSynchronizer.GetLocalEvent()!),
-                ReadyKind.RestSite => session.TryBuildRestDecision() ?? new Decision(DecisionKind.Stuck) { Context = "RestSite 选项为空" },
-                ReadyKind.Shop => session.BuildShopDecision((MerchantRoom)state.CurrentRoom!),
-                ReadyKind.FakeMerchantShop => session.BuildFakeMerchantDecision((FakeMerchant)RunManager.Instance.EventSynchronizer.GetLocalEvent()!),
-                ReadyKind.Treasure => session.BuildTreasureDecision((NTreasureRoom)settledScreenNode!),
-                ReadyKind.Map => session.BuildMapDecision(),
-                _ => new Decision(DecisionKind.Stuck) { Context = "未知就绪种类: " + settledKind },
-            };
+                Decision d = settledKind switch
+                {
+                    ReadyKind.Stuck => new Decision(DecisionKind.Stuck) { Context = settledReason },
+                    ReadyKind.GameOver => session.BuildGameOverDecision(),
+                    ReadyKind.CardSelect when settledScreenNode is ReadOnlyCardSelectState roSel =>
+                        session.BuildReadOnlyCardSelectDecision(roSel.Choice, roSel.SelectedIndices),
+                    ReadyKind.CardSelect => session.BuildCardSelectDecision(session.Selector.Pending!),
+                    ReadyKind.CardReward => session.BuildCardRewardDecision((NCardRewardSelectionScreen)settledScreenNode!),
+                    ReadyKind.Bundle => session.BuildBundleDecision((NChooseABundleSelectionScreen)settledScreenNode!),
+                    ReadyKind.Rewards => session.BuildRewardsDecision((NRewardsScreen)settledScreenNode!, activePendingRewards!),
+                    ReadyKind.Minigame => session.BuildCrystalSphereDecision(FakeScreens.CrystalSphere!),
+                    ReadyKind.Combat => session.BuildCombatDecision(),
+                    ReadyKind.Event => session.BuildEventDecision(RunManager.Instance.EventSynchronizer.GetLocalEvent()!),
+                    ReadyKind.RestSite => session.TryBuildRestDecision() ?? new Decision(DecisionKind.Stuck) { Context = "RestSite 选项为空" },
+                    ReadyKind.Shop => session.BuildShopDecision((MerchantRoom)state.CurrentRoom!),
+                    ReadyKind.FakeMerchantShop => session.BuildFakeMerchantDecision((FakeMerchant)RunManager.Instance.EventSynchronizer.GetLocalEvent()!),
+                    ReadyKind.Treasure => session.BuildTreasureDecision((NTreasureRoom)settledScreenNode!),
+                    ReadyKind.Map => session.BuildMapDecision(),
+                    _ => new Decision(DecisionKind.Stuck) { Context = "未知就绪种类: " + settledKind },
+                };
 
-            byte[] bytes = encoder.Encode(session, d);
-            // visible_state after the adapter: its preview refreshes are restored by the guard and cannot change the bytes.
-            return (d, bytes, wantState ? VisibleState.Build(session, d, state) : null);
-        }, extraCards, onFatalSideEffect: RecordUnrecoverableFault);
+                byte[] bytes = encoder.Encode(session, d);
+                // visible_state after the adapter: its preview refreshes are restored by the guard and cannot change the bytes.
+                return (d, bytes, wantState ? VisibleState.Build(session, d, state) : null);
+            }, extraCards, onFatalSideEffect: RecordUnrecoverableFault);
+        }
+        finally
+        {
+            if (settledScreenNode is ReadOnlyCardSelectState)
+                session.ClearReadOnlyCardSelect();
+        }
 
         // Descriptors only read ids and positions; built after the guard from the decision just encoded.
         var descriptors = CandidateDescriptors.Build(builtDecision, state);
@@ -760,8 +774,8 @@ internal static class LiveRunController
 
     private static readonly HashSet<ReadyKind> AdviceKinds = new()
     {
-        ReadyKind.Combat, ReadyKind.Map, ReadyKind.CardReward, ReadyKind.Rewards,
-        ReadyKind.Event, ReadyKind.RestSite, ReadyKind.Shop, ReadyKind.Treasure,
+        ReadyKind.Combat, ReadyKind.CardSelect, ReadyKind.Map, ReadyKind.CardReward, ReadyKind.Rewards,
+        ReadyKind.Event, ReadyKind.RestSite, ReadyKind.Shop, ReadyKind.FakeMerchantShop, ReadyKind.Treasure,
     };
 
     private static RunSession? _probeSession;
@@ -792,6 +806,7 @@ internal static class LiveRunController
     internal static string? PeekPlayerDecisionKind()
     {
         if (!RunManager.Instance.IsInProgress || RunManager.Instance.DebugOnlyGetState() == null) return null;
+        if (NGame.IsMainThread()) LiveHooks.EnsureInstalled();
         var probe = ProbeReadOnly();
         return probe.Kind == ReadyKind.NotReady ? null : probe.Kind == ReadyKind.FakeMerchantShop ? "Shop" : probe.Kind.ToString();
     }
@@ -877,9 +892,12 @@ internal static class LiveRunController
         {
             cards.AddRange(sel.Options);
         }
-        if (kind == ReadyKind.CardSelect && session.Selector.Pending is { } pc)
+        if (kind == ReadyKind.CardSelect)
         {
-            cards.AddRange(pc.Options);
+            if (screenNode is ReadOnlyCardSelectState roSel)
+                cards.AddRange(roSel.Choice.Options);
+            else if (session.Selector.Pending is { } pc)
+                cards.AddRange(pc.Options);
         }
         else if (kind == ReadyKind.CardReward && screenNode is NCardRewardSelectionScreen crScreen)
         {
@@ -1158,8 +1176,30 @@ internal static class LiveRunController
                 }
 
                 default:
+                    if (_readOnlyProbe && NativeCardSelectInspector.IsCardSelectOverlay(topOverlay))
+                    {
+                        if (NativeCardSelectInspector.TryInspectOverlay(topOverlay, out var roOverlaySel, out string overlayWhy))
+                            return new ProbeResult(ReadyKind.CardSelect, "native overlay card select ready", ScreenNode: roOverlaySel);
+                        return new ProbeResult(ReadyKind.NotReady, overlayWhy);
+                    }
                     return new ProbeResult(ReadyKind.NotReady, $"unhandled overlay active: {topOverlay.GetType().Name}");
             }
+        }
+
+        // Read-only advice path: in-combat NPlayerHand selection (FromHand / FromHandForDiscard / FromHandForUpgrade)
+        // suspends inside ActionExecutor (PlayCardAction, UsePotionAction, turn-start/end hooks), so inspect it before
+        // step 4's ActionExecutor.IsRunning and PlayPhase gates.
+        if (_readOnlyProbe
+            && CombatManager.Instance is { IsInProgress: true, IsOverOrEnding: false }
+            && NCombatRoom.Instance is { Mode: CombatRoomMode.ActiveCombat, Ui.Hand: { IsInCardSelection: true } selHand })
+        {
+            if (NMapScreen.Instance is { IsOpen: true })
+                return new ProbeResult(ReadyKind.NotReady, "map screen open over hand selection");
+            if (state.Players.Count == 0 || state.Players[0].PlayerCombatState == null)
+                return new ProbeResult(ReadyKind.NotReady, "player combat state null during hand selection");
+            if (NativeCardSelectInspector.TryInspectHand(selHand, state.Players[0], out var roHandSel, out string handWhy))
+                return new ProbeResult(ReadyKind.CardSelect, "native hand card select ready", ScreenNode: roHandSel);
+            return new ProbeResult(ReadyKind.NotReady, handWhy);
         }
 
         if (_autoRoomTask is { IsCompleted: false })
@@ -1212,6 +1252,13 @@ internal static class LiveRunController
             return new ProbeResult(ReadyKind.NotReady, "out-of-combat action queue busy");
         if (LiveHooks.LastRelicObtainTask is { IsCompleted: false })
             return new ProbeResult(ReadyKind.NotReady, "relic obtain task still running");
+
+        // Read-only advice and player-handoff (attach / partial-control kinds): a fresh or non-controlling RunSession never
+        // observed _roomLeft/_chestOpened when the player manually left a MerchantRoom, FakeMerchant, RestSiteRoom, EventRoom,
+        // or TreasureRoom via Proceed() (which sets IsTravelEnabled=true and opens NMapScreen). Peeking at the map mid-room
+        // leaves IsTravelEnabled=false, so ProbeMapScreen still reports NotReady.
+        if (NMapScreen.Instance is { IsOpen: true } openMap && (_readOnlyProbe || openMap.IsTravelEnabled))
+            return ProbeMapScreen(state, $"map open over {state.CurrentRoom?.GetType().Name ?? "null"}");
 
         // 6. Room-level dispatch (RunSession.cs:433-443)
         switch (state.CurrentRoom)
@@ -1360,7 +1407,10 @@ internal static class LiveRunController
                 if (_readOnlyProbe && !session.ChestOpened)
                 {
                     // A fresh read-only session does not know the chest state: read it from the room instead of opening it.
-                    if (!(bool)TreasureCollectionOpenField.GetValue(tRoom)!) return ReadOnlyBlocked("treasure chest closed");
+                    bool collectionOpen = (bool)TreasureCollectionOpenField.GetValue(tRoom)!;
+                    var curRelics = RunManager.Instance.TreasureRoomRelicSynchronizer.CurrentRelics;
+                    bool alreadyLooted = !collectionOpen && tRoom.ProceedButton is { IsEnabled: true } && (curRelics == null || curRelics.Count == 0);
+                    if (!collectionOpen && !alreadyLooted) return ReadOnlyBlocked("treasure chest closed");
                     session.ChestOpened = true;
                 }
                 if (!session.ChestOpened)

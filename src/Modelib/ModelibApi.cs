@@ -80,7 +80,7 @@ public static class ModelibApi
     /// "scores": [..]|null, "note": text|null, "values": {name: number}|null, "candidate_values": [..]|null,
     /// "meta": object|null}</c> (values: the model's estimates; "run_win" and "fight_win" are win probabilities 0-1),
     /// or <c>{"request_id", "error": "..."}</c> (no_advisor, model_in_control, not_ready, unsupported, timeout, advisor_disconnected, ...).
-    /// Supported decisions: Combat, Map, CardReward, Rewards, Event, RestSite, Shop, Treasure.
+    /// Supported decisions: Combat, CardSelect, Map, CardReward, Rewards, Event, RestSite, Shop (including FakeMerchant), Treasure.
     /// </summary>
     public static void RequestAdvice(Action<string> onAnswer, int timeoutMs = 10_000) =>
         AdviceBroker.RequestOnMainThread(onAnswer, timeoutMs);

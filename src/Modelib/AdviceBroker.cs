@@ -48,10 +48,11 @@ internal static class AdviceBroker
             _advisorEncoder = encoder;
             _advisorVisibleState = visibleState;
             Monitor.PulseAll(Gate);
-            if (Awaiting.Count == 0) return;
+            if (Awaiting.Count == 0 && LiveHooks.IsInstalled) return;
         }
         MainThreadDispatcher.EnqueueAsync(0, "advice-flush", () =>
         {
+            LiveHooks.EnsureInstalled();
             FlushAwaitingOnMainThread();
             return Task.FromResult(true);
         }, isMutating: false);
@@ -138,7 +139,16 @@ internal static class AdviceBroker
             lock (Gate) Awaiting.Add((id, onAnswer, Clock.ElapsedMilliseconds + Math.Max(100, timeoutMs) + AdvisorStartGraceMs));
             return;
         }
-        BuildAndQueue(id, onAnswer, timeoutMs, encoder, visibleState);
+        try
+        {
+            BuildAndQueue(id, onAnswer, timeoutMs, encoder, visibleState);
+        }
+        catch (Exception ex)
+        {
+            // fail-open: RequestOnMainThread contract delivers errors through onAnswer rather than throwing to caller mod
+            Log.Error($"[Modelib] RequestAdvice BuildAndQueue failed for {id}: {ex}");
+            Deliver(onAnswer, Error(id, "internal_error: " + ex.GetBaseException().Message));
+        }
     }
 
     /// <summary>Extra time an advice request may wait while the advisor's program starts (loading a network takes seconds).</summary>
@@ -162,7 +172,16 @@ internal static class AdviceBroker
         foreach (var (id, onAnswer, deadline) in pending)
         {
             if (encoder == null) { Deliver(onAnswer, Error(id, "advisor_disconnected")); continue; }
-            BuildAndQueue(id, onAnswer, (int)Math.Max(100, deadline - Clock.ElapsedMilliseconds), encoder, visibleState);
+            try
+            {
+                BuildAndQueue(id, onAnswer, (int)Math.Max(100, deadline - Clock.ElapsedMilliseconds), encoder, visibleState);
+            }
+            catch (Exception ex)
+            {
+                // fail-open: report this request's failure to its caller so remaining queued advice callbacks are not dropped
+                Log.Error($"[Modelib] FlushAwaiting BuildAndQueue failed for {id}: {ex}");
+                Deliver(onAnswer, Error(id, "internal_error: " + ex.GetBaseException().Message));
+            }
         }
     }
 

@@ -39,6 +39,8 @@ internal static class LiveHooks
     public static Task? PendingEventOptionTask { get; set; }
     public static Task? LastRelicObtainTask { get; set; }
     public static bool? LastRunVictory { get; set; }
+    public static SelectInfo? ActiveCardSelectInfo { get; private set; }
+    public static bool IsInstalled => _installed;
 
     public static int GameActionExceptionCount
     {
@@ -132,12 +134,13 @@ internal static class LiveHooks
 
         // 4. CardSelectCmd metadata capture (Sts2Headless/HeadlessFixes.cs:26-31, 57-68, 80-82 & GameShim.cs:62-63, 118-121)
         var setCancelablePrefix = new HarmonyMethod(typeof(LiveHooks).GetMethod(nameof(SetCardSelectCancelableAndInfo), NonPublicStatic)!);
+        var afterCardSelectPostfix = new HarmonyMethod(typeof(LiveHooks).GetMethod(nameof(AfterCardSelectCmd), NonPublicStatic)!);
         var clearCancelableFinalizer = new HarmonyMethod(typeof(LiveHooks).GetMethod(nameof(ClearCardSelectCancelable), NonPublicStatic)!);
         foreach (var m in typeof(CardSelectCmd)
                      .GetMethods(BindingFlags.Public | BindingFlags.Static)
                      .Where(m => !m.ContainsGenericParameters && m.GetParameters().Any(p => p.ParameterType == typeof(CardSelectorPrefs))))
         {
-            HarmonyInstance.Patch(m, prefix: setCancelablePrefix, finalizer: clearCancelableFinalizer);
+            HarmonyInstance.Patch(m, prefix: setCancelablePrefix, postfix: afterCardSelectPostfix, finalizer: clearCancelableFinalizer);
         }
 
         var chooseACardMethod = AccessTools.Method(typeof(CardSelectCmd), nameof(CardSelectCmd.FromChooseACardScreen))
@@ -145,7 +148,18 @@ internal static class LiveHooks
         HarmonyInstance.Patch(
             chooseACardMethod,
             prefix: new HarmonyMethod(typeof(LiveHooks).GetMethod(nameof(BeforeChooseACardScreen), NonPublicStatic)!),
+            postfix: afterCardSelectPostfix,
             finalizer: new HarmonyMethod(typeof(LiveHooks).GetMethod(nameof(ClearChooseACardMinSelect), NonPublicStatic)!));
+
+        var handUpgradeMethod = AccessTools.Method(typeof(CardSelectCmd), nameof(CardSelectCmd.FromHandForUpgrade));
+        if (handUpgradeMethod != null)
+        {
+            HarmonyInstance.Patch(
+                handUpgradeMethod,
+                prefix: new HarmonyMethod(typeof(LiveHooks).GetMethod(nameof(BeforeHandForUpgrade), NonPublicStatic)!),
+                postfix: afterCardSelectPostfix,
+                finalizer: new HarmonyMethod(typeof(LiveHooks).GetMethod(nameof(ClearActiveCardSelectOnException), NonPublicStatic)!));
+        }
 
         // 5. PotionModel.OnUseWrapper UsingPotion tracker (Sts2Headless/HeadlessFixes.cs:33-34, 70-78)
         var potionUseMethod = AccessTools.Method(typeof(PotionModel), nameof(PotionModel.OnUseWrapper))
@@ -207,6 +221,7 @@ internal static class LiveHooks
         PendingEventOptionTask = null;
         LastRelicObtainTask = null;
         LastRunVictory = null;
+        ActiveCardSelectInfo = null;
         lock (ActionExceptionGate)
         {
             _actionExecutorQueueFault = null;
@@ -342,18 +357,22 @@ internal static class LiveHooks
         AgentCardSelector.NextCancelable = prefs.Cancelable;
         var ps = __originalMethod.GetParameters();
         int si = Array.FindIndex(ps, q => q.Name == "source");
-        AgentCardSelector.NextInfo = new SelectInfo(
+        var info = new SelectInfo(
             prefs.Prompt?.LocTable,
             prefs.Prompt?.LocEntryKey,
             __originalMethod.Name,
             __args.OfType<EnchantmentModel>().FirstOrDefault(),
             si >= 0 && si < __args.Length ? __args[si] as AbstractModel : null);
+        AgentCardSelector.NextInfo = info;
+        ActiveCardSelectInfo = info;
     }
 
     private static Exception? ClearCardSelectCancelable(Exception? __exception)
     {
         AgentCardSelector.NextCancelable = false;
         AgentCardSelector.NextInfo = null;
+        if (__exception != null)
+            ActiveCardSelectInfo = null;
         return __exception;
     }
 
@@ -361,14 +380,66 @@ internal static class LiveHooks
     private static void BeforeChooseACardScreen(bool canSkip)
     {
         AgentCardSelector.NextMinSelect = canSkip ? 0 : 1;
-        AgentCardSelector.NextInfo = new SelectInfo(null, null, "FromChooseACardScreen", null);
+        var info = new SelectInfo(null, null, "FromChooseACardScreen", null);
+        AgentCardSelector.NextInfo = info;
+        ActiveCardSelectInfo = info;
     }
 
     private static Exception? ClearChooseACardMinSelect(Exception? __exception)
     {
         AgentCardSelector.NextMinSelect = null;
         AgentCardSelector.NextInfo = null;
+        if (__exception != null)
+            ActiveCardSelectInfo = null;
         return __exception;
+    }
+
+    private static void BeforeHandForUpgrade(AbstractModel? source)
+    {
+        ActiveCardSelectInfo = new SelectInfo(
+            "gameplay_ui",
+            "CHOOSE_CARD_UPGRADE_HEADER",
+            nameof(CardSelectCmd.FromHandForUpgrade),
+            null,
+            source);
+    }
+
+    private static Exception? ClearActiveCardSelectOnException(Exception? __exception)
+    {
+        if (__exception != null)
+            ActiveCardSelectInfo = null;
+        return __exception;
+    }
+
+    private static void AfterCardSelectCmd(Task? __result)
+    {
+        var captured = ActiveCardSelectInfo;
+        if (captured == null)
+            return;
+        if (__result == null || __result.IsCompleted)
+        {
+            if (ReferenceEquals(ActiveCardSelectInfo, captured))
+                ActiveCardSelectInfo = null;
+            return;
+        }
+        _ = ClearActiveCardSelectWhenDoneAsync(captured, __result);
+    }
+
+    private static async Task ClearActiveCardSelectWhenDoneAsync(SelectInfo captured, Task t)
+    {
+        try
+        {
+            await t;
+        }
+        catch (Exception)
+        {
+            // fail-open: task fault/cancellation belongs to the game caller awaiting CardSelectCmd; tracker only clears ActiveCardSelectInfo
+        }
+        finally
+        {
+            if (ReferenceEquals(ActiveCardSelectInfo, captured))
+                ActiveCardSelectInfo = null;
+        }
     }
 
     // Corresponds to Sts2Headless/HeadlessFixes.cs:70-78
